@@ -256,11 +256,20 @@ where
 
         // This is actually the L1 norm which speeds up convergence significantly.
         // I suspect this is because the rectangles are more grouped up, forcing more local search.
-        let size = b
+        let size: Rational64 = b
             .iter()
             .zip(a.iter())
-            .map(|(b_i, a_i)| (b_i - a_i).abs())
-            .sum::<Rational64>();
+            .enumerate()
+            .map(|(i, (b_i, a_i))| {
+                let extent = (b_i - a_i).abs();
+                // The split dimension needs to be divided by 3.
+                if i == largest_dimension {
+                    extent / 3
+                } else {
+                    extent
+                }
+            })
+            .sum();
         let new_rectangles = [
             Rectangle::new(u.clone(), v.clone(), f_u, f_v),
             Rectangle::new(a, v, f_a, f_v),
