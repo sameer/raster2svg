@@ -154,30 +154,30 @@ fn main() -> io::Result<()> {
     )
     .unwrap();
 
-    let ref opt @ Opt {
-        ref file,
-        config: _,
-        dots_per_inch: _,
-        ref color_model,
-        ref color_method,
-        ref style,
-        ref implements,
-        super_sample: _,
-        out: _,
-    } = {
-        let mut opt = Opt::parse();
+    let opt = parse_opts()?;
+    let image = load_image(&opt.file)?;
+    let palette = palette_from_implements(&opt.implements);
+    let mut image_in_implements =
+        apply_color_method(image.view(), opt.color_method, opt.color_model, &palette);
+    linearize(&mut image_in_implements, opt.style);
+    draw(image_in_implements.view(), &opt);
+    Ok(())
+}
 
-        if let Some(config) = opt.config {
-            let mut config = serde_json::from_reader::<_, Opt>(File::open(&config)?)?;
-            config.file = opt.file.or(config.file);
-            config.out = opt.out.or(config.out);
-            config.implements.append(&mut opt.implements);
-            config
-        } else {
-            opt
-        }
-    };
+fn parse_opts() -> io::Result<Opt> {
+    let mut opt = Opt::parse();
+    if let Some(config) = opt.config {
+        let mut config = serde_json::from_reader::<_, Opt>(File::open(&config)?)?;
+        config.file = opt.file.or(config.file);
+        config.out = opt.out.or(config.out);
+        config.implements.append(&mut opt.implements);
+        Ok(config)
+    } else {
+        Ok(opt)
+    }
+}
 
+fn load_image(file: &Option<PathBuf>) -> io::Result<Array3<f64>> {
     let image = match file {
         Some(filepath) => ImageReader::open(filepath)?.decode(),
         None => {
@@ -191,7 +191,7 @@ fn main() -> io::Result<()> {
     .expect("not an image")
     .to_rgb16();
 
-    let image = Array::from_iter(
+    Ok(Array::from_iter(
         image
             .pixels()
             .flat_map(|p| p.0)
@@ -199,9 +199,11 @@ fn main() -> io::Result<()> {
     )
     .into_shape_clone((image.height() as usize, image.width() as usize, 3))
     .unwrap()
-    .reversed_axes();
+    .reversed_axes())
+}
 
-    let palette = implements
+fn palette_from_implements(implements: &[Implement]) -> Vec<Color> {
+    implements
         .iter()
         .map(|implement| {
             if let Implement::Pen { color, .. } = implement {
@@ -210,18 +212,24 @@ fn main() -> io::Result<()> {
                 unimplemented!()
             }
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
 
-    let mut image_in_implements: Array3<f64>;
+fn apply_color_method(
+    image: ArrayView3<f64>,
+    color_method: ColorMethod,
+    color_model: ColorModel,
+    palette: &[Color],
+) -> Array3<f64> {
     match color_method {
         ColorMethod::Dither => {
             let (_, width, height) = image.dim();
-            let image_in_color_model = color_model.convert(image.view());
+            let image_in_color_model = color_model.convert(image);
             let implements_in_color_model = palette
                 .iter()
                 .map(|c| color_model.convert_single(c))
                 .collect::<Vec<_>>();
-            image_in_implements = Array3::<f64>::zeros((palette.len(), width, height));
+            let mut image_in_implements = Array3::<f64>::zeros((palette.len(), width, height));
             if !matches!(color_model, ColorModel::Rgb) {
                 warn!("Non-rgb color model + dither doesn't work well");
             }
@@ -238,7 +246,7 @@ fn main() -> io::Result<()> {
             for y in 0..height {
                 for x in 0..width {
                     let k = dithered[[x, y]];
-                    if k == implements.len() {
+                    if k == palette.len() {
                         #[cfg(debug_assertions)]
                         buf.put_pixel(x as u32, y as u32, Rgb([255; 3]));
                         continue;
@@ -248,24 +256,21 @@ fn main() -> io::Result<()> {
                     image_in_implements[[k, x, y]] = 1.0;
                 }
             }
-
             #[cfg(debug_assertions)]
             buf.save("x.png").unwrap();
+            image_in_implements
         }
-        ColorMethod::Vector => {
-            image_in_implements = color_model.approximate(image.view(), &palette);
-        }
+        ColorMethod::Vector => color_model.approximate(image, palette),
     }
+}
 
-    // Linearize color mapping for line drawings
+/// Linearize color mapping for line drawings
+fn linearize(image: &mut Array3<f64>, style: Style) {
     if matches!(style, Style::Tsp | Style::Mst) {
-        image_in_implements.mapv_inplace(|v| v.powi(2));
+        image.mapv_inplace(|v| v.powi(2));
     } else if matches!(style, Style::Triangulation | Style::Voronoi) {
-        image_in_implements.mapv_inplace(|v| v.powi(3));
+        image.mapv_inplace(|v| v.powi(3));
     }
-
-    draw(image_in_implements.view(), opt);
-    Ok(())
 }
 
 fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
