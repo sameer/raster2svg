@@ -20,15 +20,15 @@ ndarray-stats = "0"
 num-rational = { version = "0.4", default-features = false, features = ["std"] }
 num-traits = "0"
 paste = "1"
-rand = { version = "0.8", features = ["alloc"] }
+rand = { version = "0.10", features = ["alloc"] }
 rayon = "1"
 rustc-hash = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_with = "1"
 spade = "1"
-tracing = "0.1.41"
-tracing-subscriber = "0.3.19"
+tracing = "0.1"
+tracing-subscriber = "0.3"
 uom = { version = "0", features = ["use_serde"] }
 
 [dev-dependencies]

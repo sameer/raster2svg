@@ -3,7 +3,7 @@ use std::sync::Once;
 use cairo::{Context, LineCap, LineJoin, Matrix};
 use lyon_geom::{Point, point};
 use ndarray::prelude::*;
-use rand::{Rng, thread_rng};
+use rand::{RngExt, rng};
 use spade::delaunay::IntDelaunayTriangulation;
 use tracing::{debug, info, warn};
 
@@ -193,12 +193,12 @@ fn run_mlbg_stippling(
         .collect::<Vec<_>>();
     let (classes, width, height) = class_images.dim();
     let upper_bound = point((width - 1) as f64, (height - 1) as f64);
-    let mut rng = thread_rng();
+    let mut rng = rng();
     let mut class_to_sites = (0..classes)
         .map(|_| {
             vec![[
-                rng.gen_range(0..width as i64),
-                rng.gen_range(0..height as i64),
+                rng.random_range(0..(width as i64)),
+                rng.random_range(0..height as i64),
             ]]
         })
         .collect::<Vec<_>>();
@@ -279,7 +279,7 @@ fn run_mlbg_stippling(
                     let site_to_points = colors_to_assignments(sites, colored_pixels.view());
                     debug!("Assign class {k}");
 
-                    let mut rng = thread_rng();
+                    let mut rng = rand::rng();
                     sites
                         // .par_iter()
                         // .zip(site_to_points.par_iter())
@@ -303,7 +303,7 @@ fn run_mlbg_stippling(
                                     }
                                 }
                                 let average_density = cell_properties.moments.m00 / points.len() as f64;
-                                let should_use_class = rng.gen_bool((sum_class_densities - average_density).clamp(0., 1.));
+                                let should_use_class = rng.random_bool((sum_class_densities - average_density).clamp(0., 1.));
                                 !should_use_class
                             };
                             let centroid = if should_use_global { global_centroid.unwrap() } else {cell_properties.centroid.unwrap()};

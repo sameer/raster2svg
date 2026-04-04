@@ -6,7 +6,7 @@ use std::{
 };
 
 use num_traits::{FromPrimitive, PrimInt, Signed};
-use rand::{Rng, distributions::Standard, prelude::Distribution, thread_rng};
+use rand::{Rng, RngExt, rng};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use tracing::{debug, info};
@@ -249,13 +249,13 @@ impl Operator {
     const NUM_OPERATORS: usize = 3;
 }
 
-impl Distribution<Operator> for Standard {
+impl Operator {
     /// Based on productivity results in the paper, link swap is given a chance of 50% while relocate and 2-opt have 25% each
-    fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> Operator {
-        match rng.gen_range(0..=3) {
-            0 => Operator::Relocate,
-            1 => Operator::TwoOpt,
-            2 | 3 => Operator::LinkSwap,
+    fn random<R: Rng + ?Sized>(rng: &mut R) -> Operator {
+        match rng.random_range(0..=3) {
+            0 => Self::Relocate,
+            1 => Self::TwoOpt,
+            2 | 3 => Self::LinkSwap,
             _ => unreachable!(),
         }
     }
@@ -300,7 +300,7 @@ fn local_improvement_with_tabu_search<
     let sample_count = (current.len() as f64 * 0.001) as usize;
     const ITERATIONS: usize = 20000;
 
-    let mut rng = thread_rng();
+    let mut rng = rng();
 
     /// 10% of the past moves are considered tabu
     const TABU_FRACTION: f64 = 0.1;
@@ -324,7 +324,7 @@ fn local_improvement_with_tabu_search<
             }
         }
 
-        let operator: Operator = rng.r#gen();
+        let operator = Operator::random(&mut rng);
 
         match operator {
             // O(v^2)
@@ -338,7 +338,7 @@ fn local_improvement_with_tabu_search<
                 .into_par_iter()
                 .map(|i| {
                     if SHOULD_SAMPLE {
-                        thread_rng().gen_range(1..current.len().saturating_sub(1))
+                        rand::rng().random_range(1..current.len().saturating_sub(1))
                     } else {
                         i
                     }
@@ -416,7 +416,7 @@ fn local_improvement_with_tabu_search<
                 .into_par_iter()
                 .map(|i| {
                     if SHOULD_SAMPLE {
-                        thread_rng().gen_range(0..current.len().saturating_sub(1))
+                        rand::rng().random_range(0..current.len().saturating_sub(1))
                     } else {
                         i
                     }
