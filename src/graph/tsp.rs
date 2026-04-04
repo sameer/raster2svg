@@ -323,7 +323,7 @@ fn local_improvement_with_tabu_search<
             }
         }
 
-        let operator: Operator = rng.gen();
+        let operator: Operator = rng.r#gen();
 
         match operator {
             // O(v^2)

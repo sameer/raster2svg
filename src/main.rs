@@ -187,7 +187,8 @@ impl FromStr for Implement {
 
 fn main() -> io::Result<()> {
     if env::var("RUST_LOG").is_err() {
-        env::set_var("RUST_LOG", "raster2svg=info")
+        // SAFETY: no multi-threading at this invocation point.
+        unsafe { env::set_var("RUST_LOG", "raster2svg=info") }
     }
     tracing::subscriber::set_global_default(
         tracing_subscriber::fmt()
@@ -222,7 +223,7 @@ fn main() -> io::Result<()> {
     };
 
     let image = match file {
-        Some(ref filepath) => ImageReader::open(filepath)?.decode(),
+        Some(filepath) => ImageReader::open(filepath)?.decode(),
         None => {
             info!("Reading from stdin");
             let mut bytes = vec![];
