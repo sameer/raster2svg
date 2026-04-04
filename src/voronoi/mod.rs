@@ -152,8 +152,7 @@ pub fn jump_flooding_voronoi<
     let max_dim = dimensions.iter().max().unwrap();
     let mut round_step = max_dim
         .checked_next_power_of_two()
-        .map(|x| x / 2)
-        .unwrap_or_else(|| (max_dim / 2).next_power_of_two());
+        .map_or_else(|| (max_dim / 2).next_power_of_two(), |x| x / 2);
 
     while round_step != 0 {
         // Each grid point passes its contents on to (x+i, y+j) where i,j in {-round_step, 0, round_step}
@@ -485,7 +484,7 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                 from: centroid + phi_vector * radius,
                 to: centroid - phi_vector * radius,
             });
-        };
+        }
 
         cell_properties
     }
@@ -499,14 +498,14 @@ fn to_svg<T: PrimInt + Debug>(
     edge_intersections_with_phi_line: &[Point<f64>],
 ) {
     let mut path = String::new();
-    if let Some(point) = hull.first() {
-        write!(path, "M{:?},{:?} ", point[0], point[1]).unwrap();
+    if let Some([x, y]) = hull.first() {
+        write!(path, "M{x:?},{y:?} ").unwrap();
     }
     if hull.len() >= 2 {
         path += "L";
     }
-    for point in hull.iter().skip(1) {
-        write!(path, "{:?},{:?} ", point[0], point[1]).unwrap();
+    for [x, y] in hull.iter().skip(1) {
+        write!(path, "{x:?},{y:?} ").unwrap();
     }
     if hull.len() >= 3 {
         path += "Z";

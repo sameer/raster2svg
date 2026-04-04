@@ -63,7 +63,7 @@ pub fn edge_tangent_flow(image: ArrayView2<f64>) -> Array2<Vector<f64>> {
                 if w_s {
                     par_azip! {(t_prime_x in &mut t_prime.slice_mut(center_slice), t_y in t.slice(kernel_slice), t_x in t.slice(center_slice), ĝ_y in ĝ.slice(kernel_slice), ĝ_x in ĝ.slice(center_slice)) {
                             // Some implementations use tanh here. This is only required if the fall-off rate is greater than 1.
-                            let w_m = (ĝ_y - ĝ_x + 1.) / 2.;
+                            let w_m = f64::midpoint(ĝ_y - ĝ_x, 1.);
                             // Note that due to normalization, this is actually just the cosine of the angle between the vectors.
                             let dot_product = t_x.dot(*t_y);
                             let w_d = dot_product.abs();
@@ -272,7 +272,7 @@ pub fn edge_flow_estimation(image: ArrayView2<f64>) -> EdgeFlowEstimate {
         let g = v.y.powi(2);
         let e_g_sum = e + g;
         let sqrt_sum = ((e - g).powi(2) + 4. * f.powi(2)).sqrt();
-        [(e_g_sum + sqrt_sum) / 2., (e_g_sum - sqrt_sum) / 2.]
+        [f64::midpoint(e_g_sum, sqrt_sum), (e_g_sum - sqrt_sum) / 2.]
     });
     let eigenvectors = Zip::from(&gradient_vectors)
         .and(&eigenvalues)

@@ -65,14 +65,14 @@ impl ColorModel {
                 };
 
                 let δ_lprime = l2 - l1;
-                let lmid = (l1 + l2) / 2.;
-                let cmid = (c1 + c2) / 2.;
+                let lmid = f64::midpoint(l1, l2);
+                let cmid = f64::midpoint(c1, c2);
 
                 let a1_prime = a1 * (1. + g(cmid));
                 let a2_prime = a2 * (1. + g(cmid));
                 let c1_prime = (a1_prime.powi(2) + b1.powi(2)).sqrt();
                 let c2_prime = (a2_prime.powi(2) + b2.powi(2)).sqrt();
-                let cmid_prime = (c1_prime + c2_prime) / 2.;
+                let cmid_prime = f64::midpoint(c1_prime, c2_prime);
                 let δ_cprime = c2_prime - c1_prime;
 
                 let h1_prime = (b1.atan2(a1_prime).to_degrees() + 360.) % 360.;
@@ -89,7 +89,7 @@ impl ColorModel {
                     * (c1_prime * c2_prime).sqrt()
                     * (δ_hprime_precursor / 2.).to_radians().sin();
                 let hmid_prime = if raw_δ_hprime <= 180. {
-                    (h1_prime + h2_prime) / 2.
+                    f64::midpoint(h1_prime, h2_prime)
                 } else if h1_prime + h2_prime < 360. {
                     (h1_prime + h2_prime + 360.) / 2.
                 } else {
@@ -176,8 +176,8 @@ pub enum ColorParseError {
 impl fmt::Display for ColorParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Int(e) => write!(f, "{}", e),
-            Self::Length(l) => write!(f, "Unexpected length {} should be 3 or 6", l),
+            Self::Int(e) => write!(f, "{e}"),
+            Self::Length(l) => write!(f, "Unexpected length {l} should be 3 or 6"),
             Self::MissingPound => write!(f, "Color should be preceded by a pound symbol"),
         }
     }

@@ -61,7 +61,7 @@ impl Rectangle {
         Self {
             a,
             b,
-            f_graph_pos: (f_a + f_b) / 2.,
+            f_graph_pos: f64::midpoint(f_a, f_b),
         }
     }
 }
@@ -183,11 +183,12 @@ where
                 let Some(group) = group_it.next() else {
                     unreachable!("there should always be a matching group in the hull");
                 };
-                if *group_size == group.size.to_f64().unwrap() {
+                if (*group_size - group.size.to_f64().unwrap()).abs() < f64::EPSILON {
                     break group;
                 }
             };
-            while !group.rectangles.is_empty() && group.min_f_graph_pos() == *group_min_f_graph_pos
+            while !group.rectangles.is_empty()
+                && (group.min_f_graph_pos() - *group_min_f_graph_pos).abs() < f64::EPSILON
             {
                 potentially_optimal.push(group.rectangles.pop().unwrap());
             }
@@ -304,7 +305,7 @@ mod test {
             max_evaluations: Some(10_000),
             max_iterations: None,
         };
-        assert_eq!(direct.run().1, 0.);
+        assert!(direct.run().1.abs() < f64::EPSILON);
     }
 
     #[test]

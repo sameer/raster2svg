@@ -96,10 +96,10 @@ fn approximate_tsp_with_mst_greedy<
             .enumerate()
             .map(|(i, vertex)| (vertex, i))
             .collect::<HashMap<_, _>>();
-        tree.iter().for_each(|edge| {
+        for edge in tree {
             adjacency_map[vertex_to_index[&edge[0]]].insert(vertex_to_index[&edge[1]]);
             adjacency_map[vertex_to_index[&edge[1]]].insert(vertex_to_index[&edge[0]]);
-        });
+        }
     }
 
     let mut branch_list = adjacency_map
@@ -552,10 +552,7 @@ fn local_improvement_with_tabu_search<
         );
         assert!(
             prev_sum > current_sum,
-            "operator = {:?} prev = {:?} current = {:?}",
-            operator,
-            prev_sum,
-            current_sum
+            "operator = {operator:?} prev = {prev_sum:?} current = {current_sum:?}"
         );
 
         if current_sum < best_sum {

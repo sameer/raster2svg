@@ -370,10 +370,7 @@ fn run_mlbg_stippling(
         debug!(
             "Check stopping condition (iteration = {}, sites: {})",
             iteration,
-            class_to_sites
-                .iter()
-                .map(|sites| sites.len())
-                .sum::<usize>()
+            class_to_sites.iter().map(std::vec::Vec::len).sum::<usize>()
         );
         if !changed.is_completed() {
             break;

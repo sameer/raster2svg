@@ -29,11 +29,9 @@ impl ColorModel {
         image_in_cylindrical_color_model
             .slice_mut(s![2, .., ..])
             .mapv_inplace(|lightness| (white_in_cylindrical_color_model[2] - lightness).max(0.));
-        implements_in_cylindrical_color_model
-            .iter_mut()
-            .for_each(|[_, _, lightness]| {
-                *lightness = (white_in_cylindrical_color_model[2] - *lightness).max(0.);
-            });
+        for [_, _, lightness] in &mut implements_in_cylindrical_color_model {
+            *lightness = (white_in_cylindrical_color_model[2] - *lightness).max(0.);
+        }
 
         let implement_hue_vectors = implements_in_cylindrical_color_model
             .into_iter()

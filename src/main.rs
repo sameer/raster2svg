@@ -1,3 +1,16 @@
+#![warn(
+    clippy::from_iter_instead_of_collect,
+    clippy::manual_midpoint,
+    clippy::unnecessary_semicolon,
+    clippy::uninlined_format_args,
+    clippy::semicolon_if_nothing_returned,
+    clippy::redundant_closure_for_method_calls,
+    clippy::needless_for_each,
+    clippy::map_unwrap_or,
+    clippy::float_cmp,
+    clippy::index_refutable_slice,
+)]
+
 use std::{
     env,
     fmt::Debug,
@@ -369,7 +382,7 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
                     );
                     mat
                 },
-            )
+            );
         }
         Style::EdgesPlusHatching => {
             todo!()

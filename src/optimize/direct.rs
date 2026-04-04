@@ -366,7 +366,7 @@ where
                         i,
                         Group {
                             size,
-                            rectangles: BinaryHeap::from_iter(left_and_right),
+                            rectangles: left_and_right.collect(),
                         },
                     );
                     binary_search_upper_bound = i + 1;
