@@ -8,7 +8,7 @@
     clippy::needless_for_each,
     clippy::map_unwrap_or,
     clippy::float_cmp,
-    clippy::index_refutable_slice,
+    clippy::index_refutable_slice
 )]
 
 use std::{
@@ -71,17 +71,14 @@ struct Opt {
 
     /// Color model to use for additive coloring
     #[arg(long, default_value = "cielab", ignore_case = true)]
-    #[serde(with = "serde_with::rust::display_fromstr")]
     color_model: ColorModel,
 
     /// Coloring method to use
     #[arg(long, default_value = "vector", ignore_case = true)]
-    #[serde(with = "serde_with::rust::display_fromstr")]
     color_method: ColorMethod,
 
     /// SVG drawing style
     #[arg(long, default_value = "mst", ignore_case = true)]
-    #[serde(with = "serde_with::rust::display_fromstr")]
     style: Style,
 
     /// The drawing implement(s) used by your plotter
@@ -97,88 +94,32 @@ struct Opt {
     out: Option<PathBuf>,
 }
 
-macro_rules! opt {
-    ($name: ident {
-        $(
-            $variant: ident $({
-                $($member: ident; $ty: ty,)*
-            })?,
-        )*
-    }) => {
-        #[derive(ValueEnum, Debug, Clone, Copy)]
-        pub enum $name {
-            $(
-                $variant $({
-                    $($member: $ty,)*
-                })?,
-            )*
-        }
-
-        paste::paste! {
-            // impl $name {
-            //     const NUM_VARIANTS: usize = 0 $(
-            //         + { let _  = stringify!(Self::$variant); 1 }
-            //     )*;
-
-            //     fn raw_variants() -> [&'static str; Self::NUM_VARIANTS] {
-            //         [
-            //             $(
-            //                 stringify!([<$variant:snake>]),
-            //             )*
-            //         ]
-            //     }
-            // }
-
-            impl std::fmt::Display for $name {
-                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    match self {
-                        $(
-                            Self::$variant => f.write_str(stringify!([<$variant:snake>])),
-                        )*
-                    }
-                }
-            }
-
-            impl FromStr for $name {
-                type Err = &'static str;
-
-                fn from_str(data: &str) -> Result<Self, Self::Err> {
-                    $(
-                        if stringify!([<$variant:snake>]) == data {
-                            return Ok(Self::$variant);
-                        }
-                    )*
-
-                    return Err("Must be one of variants");
-                }
-            }
-        }
-    };
+#[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy)]
+#[value(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ColorModel {
+    Cielab,
+    Rgb,
 }
 
-opt! {
-    ColorModel {
-        Cielab,
-        Rgb,
-    }
+#[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy)]
+#[value(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum ColorMethod {
+    Dither,
+    Vector,
 }
 
-opt! {
-    ColorMethod {
-        Dither,
-        Vector,
-    }
-}
-
-opt! {
-    Style {
-        Stipple,
-        EdgesPlusHatching,
-        Tsp,
-        Mst,
-        Triangulation,
-        Voronoi,
-    }
+#[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy)]
+#[value(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum Style {
+    Stipple,
+    EdgesPlusHatching,
+    Tsp,
+    Mst,
+    Triangulation,
+    Voronoi,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
