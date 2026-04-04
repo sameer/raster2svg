@@ -5,7 +5,7 @@ use spade::{
     SpadeNum,
 };
 use std::{
-    cmp::Reverse,
+    cmp::{Ordering, Reverse},
     collections::BinaryHeap,
     fmt::Debug,
     hash::{BuildHasherDefault, Hash},
@@ -19,20 +19,19 @@ struct PriorityQueueEdge<T: PrimInt + PartialEq + Eq + PartialOrd + Ord> {
     to: [T; 2],
 }
 
-impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> PartialOrd
+impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> Ord
     for PriorityQueueEdge<T>
 {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(
+    fn cmp(&self, other: &Self) -> Ordering {
             abs_distance_squared(self.from, self.to)
-                .cmp(&abs_distance_squared(other.from, other.to)),
+                .cmp(&abs_distance_squared(other.from, other.to),
         )
     }
 }
 
-impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> Ord for PriorityQueueEdge<T> {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.partial_cmp(other).unwrap()
+impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> PartialOrd for PriorityQueueEdge<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 

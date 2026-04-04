@@ -100,16 +100,14 @@ where
         self.initialize(&mut state);
 
         loop {
-            if let Some(max_evaluations) = self.max_evaluations {
-                if state.evaluations >= max_evaluations {
+            if let Some(max_evaluations) = self.max_evaluations
+                && state.evaluations >= max_evaluations {
                     break;
                 }
-            }
-            if let Some(max_iterations) = self.max_iterations {
-                if state.iterations >= max_iterations {
+            if let Some(max_iterations) = self.max_iterations
+                && state.iterations >= max_iterations {
                     break;
                 }
-            }
 
             let potentially_optimal = self.extract_potentially_optimal(&mut state);
             if potentially_optimal.is_empty() {

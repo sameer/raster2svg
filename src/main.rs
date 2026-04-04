@@ -308,7 +308,7 @@ fn main() -> io::Result<()> {
         image_in_implements.mapv_inplace(|v| v.powi(3));
     }
 
-    draw(image_in_implements.view(), &opt);
+    draw(image_in_implements.view(), opt);
     Ok(())
 }
 
