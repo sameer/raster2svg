@@ -61,7 +61,7 @@ where
         let p = vertex_to_point(&p);
         let square_length = self.to_vector().square_length();
         if square_length.abs() <= f64::EPSILON {
-            (p - self.from).square_length();
+            return (p - self.from).square_length();
         }
 
         let t = ((p - self.from).dot(self.to - self.from) / square_length).clamp(0., 1.);
@@ -80,7 +80,7 @@ where
             let start_x = self.from.x.min(self.to.x).floor().clamp(0., width);
             let end_x = self.from.x.max(self.to.x).ceil().clamp(0., width);
             let mut x = start_x;
-            while x < end_x {
+            while x <= end_x {
                 let y = self.solve_y_for_x(x).round().clamp(0., height);
                 seeds.insert([T::from_f64(x).unwrap(), T::from_f64(y).unwrap()]);
                 x += 1.;
@@ -90,7 +90,7 @@ where
             let start_y = self.from.y.min(self.to.y).floor().clamp(0., height);
             let end_y = self.from.y.max(self.to.y).ceil().clamp(0., height);
             let mut y = start_y;
-            while y < end_y {
+            while y <= end_y {
                 let x = self.solve_x_for_y(y).round().clamp(0., width);
                 seeds.insert([T::from_f64(x).unwrap(), T::from_f64(y).unwrap()]);
                 y += 1.;
@@ -162,28 +162,33 @@ pub fn jump_flooding_voronoi<
         //
         // This works because JFA is linear:
         // If x,y will propagate to x+k,y+k, then x+1,y+1 will propagate to x+1+k,y+1+k
-        for y_dir in -1..=1 {
-            for x_dir in -1..=1 {
-                let center_slice_info = get_slice_info_for_offset(
-                    -x_dir * round_step as i32,
-                    -y_dir * round_step as i32,
-                );
-                let kernel_slice_info =
-                    get_slice_info_for_offset(x_dir * round_step as i32, y_dir * round_step as i32);
-                par_azip! {
-                    (dest in scratchpad.slice_mut(center_slice_info), sample in grid.slice(kernel_slice_info), here in positions.slice(center_slice_info)) {
-                        *dest =if *dest == usize::MAX {
-                            *sample
-                        } else if *sample == usize::MAX {
-                            *dest
-                        } else if sites[*sample].dist(*here) < sites[*dest].dist(*here) {
-                            *sample
-                        } else {
-                            *dest
-                        };
-                    }
-                };
-            }
+        for [x_dir, y_dir] in [
+            [-1, -1],
+            [0, -1],
+            [1, -1],
+            [-1, 0],
+            [1, 0],
+            [-1, 1],
+            [0, 1],
+            [1, 1],
+        ] {
+            let center_slice_info =
+                get_slice_info_for_offset(-x_dir * round_step as i32, -y_dir * round_step as i32);
+            let kernel_slice_info =
+                get_slice_info_for_offset(x_dir * round_step as i32, y_dir * round_step as i32);
+            par_azip! {
+                (dest in scratchpad.slice_mut(center_slice_info), sample in grid.slice(kernel_slice_info), here in positions.slice(center_slice_info)) {
+                    *dest = if *dest == usize::MAX {
+                        *sample
+                    } else if *sample == usize::MAX {
+                        *dest
+                    } else if sites[*sample].dist(*here) < sites[*dest].dist(*here) {
+                        *sample
+                    } else {
+                        *dest
+                    };
+                }
+            };
         }
         grid.assign(&scratchpad);
         round_step /= 2;
@@ -207,7 +212,9 @@ pub fn colors_to_assignments<const N: usize, S: Site<N, T>, T: PrimInt + FromPri
         for i in 0..N {
             t_idx[i] = T::from_usize(idx[i]).unwrap();
         }
-        sites_to_points[*site].push(t_idx);
+        if *site != usize::MAX {
+            sites_to_points[*site].push(t_idx);
+        }
     });
     sites_to_points
 }
