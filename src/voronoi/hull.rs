@@ -14,10 +14,6 @@ pub fn convex_hull<T>(points: &[[T; 2]]) -> Vec<[T; 2]>
 where
     T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
 {
-    if points.len() <= 3 {
-        return points.to_vec();
-    }
-
     let mut lower = lower_convex_hull(points);
     lower.pop();
 
@@ -33,10 +29,6 @@ pub fn lower_convex_hull<T>(points: &[[T; 2]]) -> Vec<[T; 2]>
 where
     T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
 {
-    if points.len() <= 3 {
-        return points.to_vec();
-    }
-
     let mut lower = Vec::with_capacity(points.len() / 2);
     for point in points {
         while lower.len() >= 2
@@ -54,10 +46,6 @@ pub fn upper_convex_hull<T>(points: &[[T; 2]]) -> Vec<[T; 2]>
 where
     T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
 {
-    if points.len() <= 3 {
-        return points.to_vec();
-    }
-
     let mut upper = Vec::with_capacity(points.len() / 2);
     for point in points.iter().rev() {
         while upper.len() >= 2
@@ -91,7 +79,13 @@ mod tests {
     #[test]
     fn test_convex_hull_of_triangle() {
         let points = [[0, 0], [0, 1], [1, 0]];
-        assert_eq!(convex_hull(&points), points);
+        assert_eq!(convex_hull(&points), [[0, 0], [1, 0], [0, 1]]);
+    }
+
+    #[test]
+    fn test_convex_hull_of_collinear_points() {
+        let points = [[0, 0], [1, 0], [2, 0]];
+        assert_eq!(convex_hull(&points), [[0, 0], [2, 0]]);
     }
 
     #[test]
