@@ -1,22 +1,23 @@
 use std::sync::Once;
 
+use cairo::{Context, LineCap, LineJoin, Matrix};
+use lyon_geom::{Point, point};
+use ndarray::prelude::*;
+use rand::{Rng, thread_rng};
+use spade::delaunay::IntDelaunayTriangulation;
+use tracing::{debug, info, warn};
+
 use crate::{
+    Style,
     color::Color,
     filter::{edge_tangent_flow, flow_based_difference_of_gaussians},
     graph::{mst, tsp},
     kbn_summation,
     voronoi::{
-        calculate_centroid, calculate_density, colors_to_assignments, jump_flooding_voronoi,
-        AnnotatedSite, CellProperties,
+        AnnotatedSite, CellProperties, calculate_centroid, calculate_density,
+        colors_to_assignments, jump_flooding_voronoi,
     },
-    Style,
 };
-use cairo::{Context, LineCap, LineJoin, Matrix};
-use lyon_geom::{point, Point};
-use ndarray::prelude::*;
-use rand::{thread_rng, Rng};
-use spade::delaunay::IntDelaunayTriangulation;
-use tracing::{debug, info, warn};
 
 pub fn render_fdog_based(
     image: ArrayView2<f64>,

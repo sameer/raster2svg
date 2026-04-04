@@ -1,11 +1,3 @@
-use cairo::{Context, Matrix, SvgUnit};
-use clap::{Parser, ValueEnum};
-use dither::{Dither, FloydSteinberg};
-use image::ImageReader;
-#[cfg(debug_assertions)]
-use image::{Rgb, RgbImage};
-use ndarray::{prelude::*, SliceInfo, SliceInfoElem};
-use serde::{Deserialize, Serialize};
 use std::{
     env,
     fmt::Debug,
@@ -15,12 +7,22 @@ use std::{
     str::FromStr,
     vec,
 };
-use tracing::{info, level_filters::LevelFilter, warn};
-use uom::si::f64::Length;
-use uom::si::length::{inch, millimeter};
 
-use crate::color::Color;
-use crate::render::render_stipple_based;
+use cairo::{Context, Matrix, SvgUnit};
+use clap::{Parser, ValueEnum};
+use dither::{Dither, FloydSteinberg};
+use image::ImageReader;
+#[cfg(debug_assertions)]
+use image::{Rgb, RgbImage};
+use ndarray::{SliceInfo, SliceInfoElem, prelude::*};
+use serde::{Deserialize, Serialize};
+use tracing::{info, level_filters::LevelFilter, warn};
+use uom::si::{
+    f64::Length,
+    length::{inch, millimeter},
+};
+
+use crate::{color::Color, render::render_stipple_based};
 
 /// Adjust image color
 mod color;

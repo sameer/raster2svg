@@ -18,7 +18,7 @@
 
 use std::collections::BinaryHeap;
 
-use ndarray::{azip, Array1, ArrayView1};
+use ndarray::{Array1, ArrayView1, azip};
 use num_rational::Rational64;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap as HashMap;
@@ -114,13 +114,15 @@ where
 
         loop {
             if let Some(max_evaluations) = self.max_evaluations
-                && state.evaluations.len() >= max_evaluations {
-                    break;
-                }
+                && state.evaluations.len() >= max_evaluations
+            {
+                break;
+            }
             if let Some(max_iterations) = self.max_iterations
-                && state.iterations >= max_iterations {
-                    break;
-                }
+                && state.iterations >= max_iterations
+            {
+                break;
+            }
 
             let potentially_optimal = self.extract_potentially_optimal(&mut state);
             if potentially_optimal.is_empty() {
@@ -266,15 +268,13 @@ where
 
         match rectangles_by_size.binary_search_by(|g| g.size.cmp(&size)) {
             Ok(i) => rectangles_by_size[i].rectangles.extend(new_rectangles),
-            Err(i) => {
-                rectangles_by_size.insert(
-                    i,
-                    Group {
-                        size,
-                        rectangles: BinaryHeap::from(new_rectangles),
-                    },
-                )
-            }
+            Err(i) => rectangles_by_size.insert(
+                i,
+                Group {
+                    size,
+                    rectangles: BinaryHeap::from(new_rectangles),
+                },
+            ),
         }
     }
 

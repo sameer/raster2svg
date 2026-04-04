@@ -1,14 +1,15 @@
-use num_traits::{FromPrimitive, PrimInt, Signed};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use spade::{
-    delaunay::{DelaunayTreeLocate, IntDelaunayTriangulation},
-    SpadeNum,
-};
 use std::{
     cmp::{Ordering, Reverse},
     collections::BinaryHeap,
     fmt::Debug,
     hash::{BuildHasherDefault, Hash},
+};
+
+use num_traits::{FromPrimitive, PrimInt, Signed};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use spade::{
+    SpadeNum,
+    delaunay::{DelaunayTreeLocate, IntDelaunayTriangulation},
 };
 
 use crate::math::abs_distance_squared;
@@ -19,17 +20,15 @@ struct PriorityQueueEdge<T: PrimInt + PartialEq + Eq + PartialOrd + Ord> {
     to: [T; 2],
 }
 
-impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> Ord
-    for PriorityQueueEdge<T>
-{
+impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> Ord for PriorityQueueEdge<T> {
     fn cmp(&self, other: &Self) -> Ordering {
-            abs_distance_squared(self.from, self.to)
-                .cmp(&abs_distance_squared(other.from, other.to),
-        )
+        abs_distance_squared(self.from, self.to).cmp(&abs_distance_squared(other.from, other.to))
     }
 }
 
-impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> PartialOrd for PriorityQueueEdge<T> {
+impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> PartialOrd
+    for PriorityQueueEdge<T>
+{
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }

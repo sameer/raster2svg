@@ -1,5 +1,6 @@
-use num_traits::{PrimInt, Signed};
 use std::fmt::Debug;
+
+use num_traits::{PrimInt, Signed};
 
 #[macro_export]
 /// Implementation of the Kahan-Babushka-Neumaier algorithm for reduced numerical error in summation

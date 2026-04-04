@@ -1,9 +1,11 @@
-use std::fmt::{Debug, Write};
-use std::hash::Hash;
-use std::io::Write as IoWrite;
+use std::{
+    fmt::{Debug, Write},
+    hash::Hash,
+    io::Write as IoWrite,
+};
 
-use lyon_geom::{euclid::Vector2D, point, Angle, Line, LineSegment, Point, Vector};
-use ndarray::{par_azip, prelude::*, IxDyn};
+use lyon_geom::{Angle, Line, LineSegment, Point, Vector, euclid::Vector2D, point};
+use ndarray::{IxDyn, par_azip, prelude::*};
 use num_traits::{FromPrimitive, PrimInt, Signed};
 use rustc_hash::FxHashSet as HashSet;
 use tracing::info;

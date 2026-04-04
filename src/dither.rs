@@ -1,8 +1,8 @@
-use ndarray::{azip, s, Array2, ArrayView, ArrayView1, ArrayView3};
+use ndarray::{Array2, ArrayView, ArrayView1, ArrayView3, azip, s};
 
 pub trait Dither {
     fn dither<const N: usize>(&self, image: ArrayView3<f64>, palette: &[[f64; N]])
-        -> Array2<usize>;
+    -> Array2<usize>;
     fn find_closest_palette_color(
         &self,
         palette: &[ArrayView1<f64>],

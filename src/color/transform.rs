@@ -1,5 +1,4 @@
-use ndarray::prelude::*;
-use ndarray::Array3;
+use ndarray::{Array3, prelude::*};
 
 /// sRGB to Hue, Saturation, Lightness (HSL)
 ///
@@ -198,9 +197,8 @@ fn gamma_expand_rgb(component: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use crate::ColorModel;
-
     use super::*;
+    use crate::ColorModel;
 
     #[test]
     fn srgb_to_hsl_is_correct() {
@@ -413,8 +411,27 @@ mod tests {
                 260.1842, 268.091, 0.5, 0.7826, 1.7246, 1.0383, 1.01, 0., 0.9082,
             ],
         ];
-        for [pair, l1, a1, b1, l2, a2, b2, c1, c2, h1, h2, h_avg, g, t, sl, sc, sh, rt, expected] in
-            test_data
+        for [
+            pair,
+            l1,
+            a1,
+            b1,
+            l2,
+            a2,
+            b2,
+            c1,
+            c2,
+            h1,
+            h2,
+            h_avg,
+            g,
+            t,
+            sl,
+            sc,
+            sh,
+            rt,
+            expected,
+        ] in test_data
         {
             let hcl_a = color_model.cylindrical_single([l1, a1, b1]);
             let hcl_b = color_model.cylindrical_single([l2, a2, b2]);

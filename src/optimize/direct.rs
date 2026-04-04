@@ -5,7 +5,7 @@
 
 use std::collections::BinaryHeap;
 
-use ndarray::{azip, s, stack, Array1, Array2, ArrayView1, Axis};
+use ndarray::{Array1, Array2, ArrayView1, Axis, azip, s, stack};
 use num_rational::Rational64;
 use num_traits::ToPrimitive;
 
@@ -101,13 +101,15 @@ where
 
         loop {
             if let Some(max_evaluations) = self.max_evaluations
-                && state.evaluations >= max_evaluations {
-                    break;
-                }
+                && state.evaluations >= max_evaluations
+            {
+                break;
+            }
             if let Some(max_iterations) = self.max_iterations
-                && state.iterations >= max_iterations {
-                    break;
-                }
+                && state.iterations >= max_iterations
+            {
+                break;
+            }
 
             let potentially_optimal = self.extract_potentially_optimal(&mut state);
             if potentially_optimal.is_empty() {
@@ -462,7 +464,7 @@ mod test {
     use ndarray::Array;
 
     use super::Direct;
-    use crate::{optimize::direct::SizeMetric, ColorModel};
+    use crate::{ColorModel, optimize::direct::SizeMetric};
 
     #[test]
     fn test_direct() {

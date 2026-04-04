@@ -1,10 +1,9 @@
 use lyon_geom::euclid::default::Vector3D;
-use ndarray::{s, Array, Array3, ArrayView1, ArrayView3};
+use ndarray::{Array, Array3, ArrayView1, ArrayView3, s};
 use tracing::debug;
 
-use crate::{kbn_summation, optimize::adc_direct::AdcDirect, ColorModel};
-
 use super::Color;
+use crate::{ColorModel, kbn_summation, optimize::adc_direct::AdcDirect};
 
 impl ColorModel {
     pub fn approximate(self, image: ArrayView3<f64>, palette: &[Color]) -> Array3<f64> {

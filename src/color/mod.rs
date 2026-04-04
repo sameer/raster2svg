@@ -1,10 +1,6 @@
-use ndarray::prelude::*;
-use ndarray::Array3;
-use std::fmt;
-use std::fmt::Display;
-use std::num::ParseIntError;
-use std::ops::Index;
-use std::str::FromStr;
+use std::{fmt, fmt::Display, num::ParseIntError, ops::Index, str::FromStr};
+
+use ndarray::{Array3, prelude::*};
 
 use self::transform::{cielab_to_ciehcl, ciexyz_to_cielab, srgb_to_ciexyz, srgb_to_hsl};
 use crate::ColorModel;

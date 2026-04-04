@@ -1,10 +1,5 @@
-use lyon_geom::point;
-use lyon_geom::vector;
-use lyon_geom::Line;
-use lyon_geom::Vector;
-use ndarray::par_azip;
-use ndarray::prelude::*;
-use ndarray::Zip;
+use lyon_geom::{Line, Vector, point, vector};
+use ndarray::{Zip, par_azip, prelude::*};
 use ndarray_stats::QuantileExt;
 
 use crate::get_slice_info_for_offset;
@@ -39,7 +34,6 @@ pub fn sobel_operator(image: ArrayView2<f64>) -> Array2<Vector<f64>> {
 ///
 /// <http://umsl.edu/cmpsci/about/People/Faculty/HenryKang/coon.pdf>
 /// <http://www.cs.umsl.edu/~kang/Papers/kang_tvcg09.pdf>
-///
 pub fn edge_tangent_flow(image: ArrayView2<f64>) -> Array2<Vector<f64>> {
     let radius = 3;
     let iterations = 3;
@@ -430,11 +424,7 @@ fn erf(x: f64) -> f64 {
     let a3 = 0.7478556;
     let t = 1. / (1. + p * x);
     let tau = (a1 * t + a2 * t.powi(2) + a3 * t.powi(3)) * (-x.powi(2)).exp();
-    if sign >= 0. {
-        1. - tau
-    } else {
-        tau - 1.
-    }
+    if sign >= 0. { 1. - tau } else { tau - 1. }
 }
 
 /// Use an NxN [kernel](https://en.wikipedia.org/wiki/Kernel_(image_processing)) to do convolution on an image.

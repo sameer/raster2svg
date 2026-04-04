@@ -1,15 +1,17 @@
-use crate::math::abs_distance_squared;
-use num_traits::{FromPrimitive, PrimInt, Signed};
-use rand::{distributions::Standard, prelude::Distribution, thread_rng, Rng};
-use rayon::prelude::*;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::{
     collections::VecDeque,
     fmt::Debug,
     hash::{BuildHasherDefault, Hash},
     iter::Sum,
 };
+
+use num_traits::{FromPrimitive, PrimInt, Signed};
+use rand::{Rng, distributions::Standard, prelude::Distribution, thread_rng};
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use tracing::{debug, info};
+
+use crate::math::abs_distance_squared;
 
 #[derive(PartialEq, Eq, Debug)]
 struct Edge<T: Debug>([[T; 2]; 2]);
@@ -263,7 +265,6 @@ impl Distribution<Operator> for Standard {
 /// Tabu search is used to avoid getting stuck early in local minima.
 ///
 /// <https://www.mdpi.com/2076-3417/9/19/3985/pdf>
-///
 fn local_improvement_with_tabu_search<
     T: PrimInt
         + Signed

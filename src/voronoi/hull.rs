@@ -85,9 +85,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::voronoi::hull::lower_convex_hull;
-
     use super::convex_hull;
+    use crate::voronoi::hull::lower_convex_hull;
 
     #[test]
     fn test_convex_hull_of_triangle() {
