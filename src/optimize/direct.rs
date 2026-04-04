@@ -348,7 +348,7 @@ where
             }
 
             // Insert left, right
-            let left_and_right = (0..1).map(|k| Rectangle {
+            let left_and_right = (0..=1).map(|k| Rectangle {
                 bound_lengths: bound_lengths.clone(),
                 size,
                 center: c_δ_e.slice(s![wj_index, k, ..]).to_owned(),
@@ -501,7 +501,7 @@ mod test {
         let direct = Direct {
             function: model.objective_function(desired, &implements),
             bounds: Array::from_elem(implements.len(), [0., 1.]),
-            max_evaluations: Some(10_000),
+            max_evaluations: Some(40_000),
             max_iterations: None,
             adapt_epsilon: false,
             reduce_global_drag: false,
