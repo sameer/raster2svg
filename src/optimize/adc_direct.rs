@@ -58,10 +58,11 @@ struct Rectangle {
 
 impl Rectangle {
     fn new(a: Array1<Rational64>, b: Array1<Rational64>, f_a: f64, f_b: f64) -> Self {
+        let mid = f64::midpoint(f_a, f_b);
         Self {
             a,
             b,
-            f_graph_pos: f64::midpoint(f_a, f_b),
+            f_graph_pos: if mid.is_nan() { f64::INFINITY } else { mid },
         }
     }
 }
@@ -98,7 +99,17 @@ impl<F> AdcDirect<F>
 where
     F: Fn(ArrayView1<f64>) -> f64,
 {
+    /// Minimum splittable bound length per dimension, derived from `i64::MAX` so neither
+    /// split coordinates nor the L1 `size` sum can overflow `Rational64`.
+    fn min_bound_length(&self) -> Rational64 {
+        let dims = (self.bounds.len() as i64).max(1);
+        let max_splits = (i64::MAX / dims).ilog(3);
+        Rational64::new_raw(1, 3i64.pow(max_splits))
+    }
+
     pub fn run(&self) -> (Array1<f64>, f64) {
+        assert!(!self.bounds.is_empty(), "bounds must be non-empty");
+
         let mut state = AdcDirectState {
             iterations: 0,
             evaluations: HashMap::default(),
@@ -139,8 +150,8 @@ where
 
         let a = Array1::from_elem(dimensions, Rational64::zero());
         let b = Array1::from_elem(dimensions, Rational64::one());
-        let f_a = (self.function)(self.denormalize_point(a.view()).view());
-        let f_b = (self.function)(self.denormalize_point(b.view()).view());
+        let f_a = self.evaluate(a.view());
+        let f_b = self.evaluate(b.view());
         state
             .evaluations
             .extend([(a.clone(), f_a), (b.clone(), f_b)]);
@@ -160,6 +171,10 @@ where
             ..
         }: &mut AdcDirectState,
     ) -> Vec<Rectangle> {
+        if rectangles_by_size.is_empty() {
+            return vec![];
+        }
+
         let points = [[0., *fmin]]
             .into_iter()
             .chain(
@@ -237,10 +252,10 @@ where
         let f_b = *evaluations.get(&b).unwrap();
         let f_u = *evaluations
             .entry(u.clone())
-            .or_insert_with(|| (self.function)(self.denormalize_point(u.view()).view()));
+            .or_insert_with(|| self.evaluate(u.view()));
         let f_v = *evaluations
             .entry(v.clone())
-            .or_insert_with(|| (self.function)(self.denormalize_point(v.view()).view()));
+            .or_insert_with(|| self.evaluate(v.view()));
 
         if f_u < *fmin {
             *xmin = u.clone();
@@ -253,36 +268,45 @@ where
 
         // This is actually the L1 norm which speeds up convergence significantly.
         // I suspect this is because the rectangles are more grouped up, forcing more local search.
-        let size: Rational64 = b
-            .iter()
-            .zip(a.iter())
-            .enumerate()
-            .map(|(i, (b_i, a_i))| {
-                let extent = (b_i - a_i).abs();
-                // The split dimension needs to be divided by 3.
-                if i == largest_dimension {
-                    extent / 3
-                } else {
-                    extent
-                }
-            })
-            .sum();
-        let new_rectangles = [
-            Rectangle::new(u.clone(), v.clone(), f_u, f_v),
-            Rectangle::new(a, v, f_a, f_v),
-            Rectangle::new(u, b, f_u, f_b),
-        ];
-
-        match rectangles_by_size.binary_search_by(|g| g.size.cmp(&size)) {
-            Ok(i) => rectangles_by_size[i].rectangles.extend(new_rectangles),
-            Err(i) => rectangles_by_size.insert(
-                i,
-                Group {
-                    size,
-                    rectangles: BinaryHeap::from(new_rectangles),
-                },
-            ),
+        let mut size = Rational64::zero();
+        let mut is_splittable = false;
+        let min_bound_length = self.min_bound_length();
+        for (i, (b_i, a_i)) in b.iter().zip(a.iter()).enumerate() {
+            let mut extent = (b_i - a_i).abs();
+            // The split dimension needs to be divided by 3.
+            if i == largest_dimension {
+                extent /= 3;
+            }
+            if extent > min_bound_length {
+                is_splittable = true;
+            }
+            size += extent;
         }
+        if is_splittable {
+            let new_rectangles = [
+                Rectangle::new(u.clone(), v.clone(), f_u, f_v),
+                Rectangle::new(a, v, f_a, f_v),
+                Rectangle::new(u, b, f_u, f_b),
+            ];
+
+            match rectangles_by_size.binary_search_by(|g| g.size.cmp(&size)) {
+                Ok(i) => rectangles_by_size[i].rectangles.extend(new_rectangles),
+                Err(i) => rectangles_by_size.insert(
+                    i,
+                    Group {
+                        size,
+                        rectangles: BinaryHeap::from(new_rectangles),
+                    },
+                ),
+            }
+        }
+    }
+
+    /// Evaluate the objective function at a hypercube point, normalizing `NaN` to `+inf`
+    /// so invalid evaluations are treated as worst-case under `f64::total_cmp`.
+    fn evaluate(&self, hypercube_point: ArrayView1<Rational64>) -> f64 {
+        let val = (self.function)(self.denormalize_point(hypercube_point).view());
+        if val.is_nan() { f64::INFINITY } else { val }
     }
 
     /// Convert a point from the hypercube range back into user range.

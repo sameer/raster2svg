@@ -87,7 +87,22 @@ impl<F> Direct<F>
 where
     F: Fn(ArrayView1<f64>) -> f64,
 {
+    /// Minimum splittable bound length per dimension, derived from `i64::MAX` so neither
+    /// coordinates (`center +/- bound/3`) nor summed `size` values can overflow `Rational64`.
+    fn min_bound_length(&self) -> Rational64 {
+        let dims = self.bounds.len() as i64;
+        let max_splits = match self.size_metric {
+            // Each L2 term is (len / 2)^2 = 1 / (4 * 9^k); summing `dims` terms needs max(4, dims) * 9^k <= i64::MAX.
+            SizeMetric::L2 => (i64::MAX / dims.max(4)).ilog(9),
+            // Coordinates have denom <= 2 * 3^k and L1 size has numer <= dims * 3^k.
+            SizeMetric::L1 | SizeMetric::Linf => (i64::MAX / dims.max(2)).ilog(3),
+        };
+        Rational64::new_raw(1, 3i64.pow(max_splits))
+    }
+
     pub fn run(&self) -> (Array1<f64>, f64) {
+        assert!(!self.bounds.is_empty(), "bounds must be non-empty");
+
         let mut state = DirectState {
             epsilon: AdaptiveEpsilon::new(self.adapt_epsilon),
             iterations: 0,
@@ -136,7 +151,7 @@ where
         let center = Array1::from_elem(dimensions, Rational64::new_raw(1, 2));
         let bound_lengths = Array1::ones(dimensions);
 
-        let center_eval = (self.function)(self.denormalize_point(center.view()).view());
+        let center_eval = self.evaluate(center.view());
         state.evaluations += 1;
         let rectangle = Rectangle {
             center,
@@ -295,9 +310,7 @@ where
         let c_δ_e = stack![Axis(1), &rectangle.center - &δ_e, &rectangle.center + &δ_e];
 
         // evaluate function for each c +/- δ_e (indices x 2)
-        let f_c_δ_e = c_δ_e.map_axis(Axis(2), |x| {
-            (self.function)(self.denormalize_point(x).view())
-        });
+        let f_c_δ_e = c_δ_e.map_axis(Axis(2), |x| self.evaluate(x));
         *evaluations += f_c_δ_e.len();
 
         let (f_c_δ_e_min_index, f_c_δ_e_min_value) = f_c_δ_e
@@ -329,6 +342,7 @@ where
         // Each split divides into 3 rectangles.
         // Because we may have multiple splits, we keep prev_rectangle for splitting along subsequent wj.
         let mut prev_rectangle = rectangle;
+        let min_bound_length = self.min_bound_length();
         // The size shrinks after each iteration so we only need to search below a previously found size.
         let mut binary_search_upper_bound = rectangles_by_size.len();
 
@@ -346,29 +360,32 @@ where
                 }
             }
 
-            // Insert left, right
-            let left_and_right = (0..=1).map(|k| Rectangle {
-                bound_lengths: bound_lengths.clone(),
-                size,
-                center: c_δ_e.slice(s![wj_index, k, ..]).to_owned(),
-                fmin: f_c_δ_e[[wj_index, k]],
-            });
-            match rectangles_by_size[..binary_search_upper_bound]
-                .binary_search_by(|g| g.size.cmp(&size))
-            {
-                Ok(i) => {
-                    rectangles_by_size[i].rectangles.extend(left_and_right);
-                    binary_search_upper_bound = i + 1;
-                }
-                Err(i) => {
-                    rectangles_by_size.insert(
-                        i,
-                        Group {
-                            size,
-                            rectangles: left_and_right.collect(),
-                        },
-                    );
-                    binary_search_upper_bound = i + 1;
+            // Only re-insert rectangles that can still be split without overflowing `Rational64`.
+            if bound_lengths.iter().any(|&len| len > min_bound_length) {
+                // Insert left, right
+                let left_and_right = (0..=1).map(|k| Rectangle {
+                    bound_lengths: bound_lengths.clone(),
+                    size,
+                    center: c_δ_e.slice(s![wj_index, k, ..]).to_owned(),
+                    fmin: f_c_δ_e[[wj_index, k]],
+                });
+                match rectangles_by_size[..binary_search_upper_bound]
+                    .binary_search_by(|g| g.size.cmp(&size))
+                {
+                    Ok(i) => {
+                        rectangles_by_size[i].rectangles.extend(left_and_right);
+                        binary_search_upper_bound = i + 1;
+                    }
+                    Err(i) => {
+                        rectangles_by_size.insert(
+                            i,
+                            Group {
+                                size,
+                                rectangles: left_and_right.collect(),
+                            },
+                        );
+                        binary_search_upper_bound = i + 1;
+                    }
                 }
             }
 
@@ -381,25 +398,38 @@ where
             };
         }
 
-        // Put the center rectangle back in.
-        match rectangles_by_size[..binary_search_upper_bound]
-            .binary_search_by(|g| g.size.cmp(&prev_rectangle.size))
+        // Put the center rectangle back in if it is still splittable.
+        if prev_rectangle
+            .bound_lengths
+            .iter()
+            .any(|&len| len > min_bound_length)
         {
-            Ok(i) => {
-                rectangles_by_size[i].rectangles.push(prev_rectangle);
-            }
-            Err(i) => {
-                rectangles_by_size.insert(
-                    i,
-                    Group {
-                        size: prev_rectangle.size,
-                        rectangles: BinaryHeap::from([prev_rectangle]),
-                    },
-                );
+            match rectangles_by_size[..binary_search_upper_bound]
+                .binary_search_by(|g| g.size.cmp(&prev_rectangle.size))
+            {
+                Ok(i) => {
+                    rectangles_by_size[i].rectangles.push(prev_rectangle);
+                }
+                Err(i) => {
+                    rectangles_by_size.insert(
+                        i,
+                        Group {
+                            size: prev_rectangle.size,
+                            rectangles: BinaryHeap::from([prev_rectangle]),
+                        },
+                    );
+                }
             }
         }
 
         (split_xmin, split_fmin)
+    }
+
+    /// Evaluate the objective function at a hypercube point, normalizing `NaN` to `+inf`
+    /// so invalid evaluations are treated as worst-case under `f64::total_cmp`.
+    fn evaluate(&self, hypercube_point: ArrayView1<Rational64>) -> f64 {
+        let val = (self.function)(self.denormalize_point(hypercube_point).view());
+        if val.is_nan() { f64::INFINITY } else { val }
     }
 
     /// Convert a point from the hypercube range back into user range.
