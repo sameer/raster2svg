@@ -2,6 +2,7 @@ use std::{
     fmt::{Debug, Write},
     hash::Hash,
     io::Write as IoWrite,
+    iter::once,
     num::NonZeroUsize,
 };
 
@@ -170,13 +171,22 @@ pub fn jump_flooding_voronoi<
 
     let mut scratchpad = grid.clone();
 
-    // First round is of size n/2 where n is a power of 2
+    // 1, n/2, n/4, ..., 2, 1, 1
+    //
+    // The pre 1-step at the beginning reduces occlusion.
+    // The post 1-step  cleans up boundary and island artifacts.
     let max_dim = dims.iter().max().unwrap();
-    let mut round_step = max_dim
+    let initial_step = max_dim
         .checked_next_power_of_two()
         .map_or_else(|| (max_dim / 2).next_power_of_two(), |x| x / 2);
+    let round_steps = once(1)
+        .chain(std::iter::successors(
+            (initial_step != 0).then_some(initial_step),
+            |&step| (step > 1).then_some(step / 2),
+        ))
+        .chain(once(1));
 
-    while round_step != 0 {
+    for round_step in round_steps {
         // Each grid point passes its contents on to (x+i, y+j) where i,j in {-round_step, 0, round_step}
 
         // This might look a bit weird... but it's JFA in parallel.
@@ -216,7 +226,6 @@ pub fn jump_flooding_voronoi<
             };
         }
         grid.assign(&scratchpad);
-        round_step /= 2;
     }
 
     grid
