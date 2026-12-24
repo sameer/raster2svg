@@ -126,7 +126,20 @@ pub fn render_stipple_based(
                     }
                 }
             }
-            Style::Triangulation | Style::Mst | Style::Tsp => {
+            Style::Tsp => {
+                let tsp = tsp::approximate_tsp(&voronoi_sites);
+                debug!("Draw to svg");
+                ctx.set_matrix(matrix);
+                if let Some(first) = tsp.first() {
+                    ctx.move_to(first[0] as f64, first[1] as f64);
+                }
+                for next in tsp.iter().skip(1) {
+                    ctx.line_to(next[0] as f64, next[1] as f64);
+                }
+                ctx.stroke().unwrap();
+                ctx.set_matrix(Matrix::identity());
+            }
+            Style::Triangulation | Style::Mst => {
                 let mut delaunay = IntDelaunayTriangulation::with_tree_locate();
                 for vertex in &voronoi_sites {
                     delaunay.insert([vertex[0], vertex[1]]);
@@ -145,29 +158,15 @@ pub fn render_stipple_based(
                     ctx.stroke().unwrap();
                 } else {
                     let tree = mst::compute_mst(&delaunay);
-                    if let Style::Mst = style {
-                        debug!("Draw to svg");
-                        ctx.set_matrix(matrix);
-                        ctx.move_to(tree[0][0][0] as f64, tree[0][0][1] as f64);
-                        for edge in &tree {
-                            ctx.move_to(edge[0][0] as f64, edge[0][1] as f64);
-                            ctx.line_to(edge[1][0] as f64, edge[1][1] as f64);
-                        }
-                        ctx.stroke().unwrap();
-                        ctx.set_matrix(Matrix::identity());
-                    } else {
-                        let tsp = tsp::approximate_tsp_with_mst(&voronoi_sites, &tree);
-                        debug!("Draw to svg");
-                        ctx.set_matrix(matrix);
-                        if let Some(first) = tsp.first() {
-                            ctx.move_to(first[0] as f64, first[1] as f64);
-                        }
-                        for next in tsp.iter().skip(1) {
-                            ctx.line_to(next[0] as f64, next[1] as f64);
-                        }
-                        ctx.stroke().unwrap();
-                        ctx.set_matrix(Matrix::identity());
+                    debug!("Draw to svg");
+                    ctx.set_matrix(matrix);
+                    ctx.move_to(tree[0][0][0] as f64, tree[0][0][1] as f64);
+                    for edge in &tree {
+                        ctx.move_to(edge[0][0] as f64, edge[0][1] as f64);
+                        ctx.line_to(edge[1][0] as f64, edge[1][1] as f64);
                     }
+                    ctx.stroke().unwrap();
+                    ctx.set_matrix(Matrix::identity());
                 }
             }
             Style::EdgesPlusHatching => unreachable!(),
