@@ -130,15 +130,19 @@ where
             if potentially_optimal.is_empty() {
                 break;
             }
+            let mut improved = false;
             for rectangle in potentially_optimal {
                 let (split_xmin, split_fmin) = self.split(rectangle, &mut state);
                 if split_fmin < state.fmin {
                     state.xmin = split_xmin;
                     state.fmin = split_fmin;
-                    state.epsilon.improved(state.iterations);
-                } else {
-                    state.epsilon.no_improvement(state.iterations);
+                    improved = true;
                 }
+            }
+            if improved {
+                state.epsilon.improved(state.iterations);
+            } else {
+                state.epsilon.no_improvement(state.iterations);
             }
             state.iterations += 1;
         }
@@ -184,37 +188,36 @@ where
         let mut potentially_optimal_group_indices = vec![];
 
         for (j, group) in rectangles_by_size.iter().enumerate() {
+            let group_size = self.size_to_f64(group.size);
             // Lemma 3.3 (7) values
             let maximum_smaller_diff = rectangles_by_size[..j]
                 .iter()
                 .map(|smaller_group| {
                     (group.fmin() - smaller_group.fmin())
-                        / (group.size - smaller_group.size).to_f64().unwrap()
+                        / (group_size - self.size_to_f64(smaller_group.size))
                 })
                 .max_by(f64::total_cmp);
             let minimum_larger_diff = rectangles_by_size[j + 1..]
                 .iter()
                 .map(|larger_group| {
                     (larger_group.fmin() - group.fmin())
-                        / (larger_group.size - group.size).to_f64().unwrap()
+                        / (self.size_to_f64(larger_group.size) - group_size)
                 })
                 .min_by(f64::total_cmp);
 
             let is_potentially_optimal = if let Some(minimum_larger_diff) = minimum_larger_diff {
                 // Lemma 3.3 (7)
-                let lemma_7_satisfied = if let Some(maximum_smaller_diff) = maximum_smaller_diff {
-                    minimum_larger_diff > 0. && maximum_smaller_diff <= minimum_larger_diff
-                } else {
-                    true
-                };
+                let lemma_7_satisfied = minimum_larger_diff > 0.
+                    && maximum_smaller_diff
+                        .is_none_or(|max_smaller| max_smaller <= minimum_larger_diff);
                 let lemma_8_or_9_satisfied = if !fmin_is_zero {
                     // Lemma 3.3 (8)
                     epsilon.value()
                         <= (*fmin - group.fmin()) / fmin.abs()
-                            + group.size.to_f64().unwrap() / fmin.abs() * minimum_larger_diff
+                            + group_size / fmin.abs() * minimum_larger_diff
                 } else {
                     // Lemma 3.3 (9)
-                    group.fmin() <= group.size.to_f64().unwrap() * minimum_larger_diff
+                    group.fmin() <= group_size * minimum_larger_diff
                 };
 
                 lemma_7_satisfied && lemma_8_or_9_satisfied
@@ -350,7 +353,7 @@ where
             let dim = indices[wj_index];
             let mut bound_lengths = prev_rectangle.bound_lengths;
             bound_lengths[dim] /= 3;
-            // Note: SQRT not necessary
+            // For L2, store squared distance for exact `Rational64` grouping; sqrt is applied in `size_to_f64`.
             let mut size = Rational64::ZERO;
             for len in &bound_lengths {
                 match self.size_metric {
@@ -425,6 +428,15 @@ where
         (split_xmin, split_fmin)
     }
 
+    /// Convert a group's exact `Rational64` size to `f64` for Lemma 3.3 slope calculations.
+    fn size_to_f64(&self, size: Rational64) -> f64 {
+        let value = size.to_f64().unwrap();
+        match self.size_metric {
+            SizeMetric::L2 => value.sqrt(),
+            SizeMetric::L1 | SizeMetric::Linf => value,
+        }
+    }
+
     /// Evaluate the objective function at a hypercube point, normalizing `NaN` to `+inf`
     /// so invalid evaluations are treated as worst-case under `f64::total_cmp`.
     fn evaluate(&self, hypercube_point: ArrayView1<Rational64>) -> f64 {
@@ -447,7 +459,7 @@ where
 struct AdaptiveEpsilon {
     enabled: bool,
     prefer_locality: bool,
-    last_improved_iteration: usize,
+    last_change_iteration: usize,
 }
 
 impl AdaptiveEpsilon {
@@ -455,7 +467,7 @@ impl AdaptiveEpsilon {
         Self {
             enabled,
             prefer_locality: true,
-            last_improved_iteration: 0,
+            last_change_iteration: 0,
         }
     }
 
@@ -471,7 +483,7 @@ impl AdaptiveEpsilon {
     }
 
     fn improved(&mut self, iteration: usize) {
-        self.last_improved_iteration = iteration;
+        self.last_change_iteration = iteration;
         self.prefer_locality = true;
     }
 
@@ -481,8 +493,9 @@ impl AdaptiveEpsilon {
             false => 50,
         };
 
-        if iteration - self.last_improved_iteration >= num_consecutive_before_action {
+        if iteration - self.last_change_iteration >= num_consecutive_before_action {
             self.prefer_locality = !self.prefer_locality;
+            self.last_change_iteration = iteration;
         }
     }
 }
