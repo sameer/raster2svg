@@ -25,6 +25,9 @@ use rustc_hash::FxHashMap as HashMap;
 
 use crate::voronoi::hull::lower_convex_hull;
 
+/// Standard DIRECT / ADC-DIRECT sufficient-improvement parameter (Jones et al. 1993; Finkel 2003).
+pub const DEFAULT_EPSILON: f64 = 1e-4;
+
 pub struct AdcDirect<F>
 where
     F: Fn(ArrayView1<f64>) -> f64,
@@ -33,6 +36,8 @@ where
     pub bounds: Array1<[f64; 2]>,
     pub max_evaluations: Option<usize>,
     pub max_iterations: Option<usize>,
+    /// Sufficient-improvement parameter controlling global vs. local search balance.
+    pub epsilon: f64,
 }
 
 #[derive(Debug)]
@@ -48,9 +53,9 @@ struct AdcDirectState {
 /// Hyper-rectangle as defined by the DIRECT algorithm.
 #[derive(Debug, PartialEq)]
 struct Rectangle {
-    /// Lower bound
+    /// First diagonal vertex
     a: Array1<Rational64>,
-    /// Upper bound
+    /// Opposite diagonal vertex
     b: Array1<Rational64>,
     /// Where this rectangle lies on the Y-axis of the graph built during [`AdcDirect::split`]
     f_graph_pos: f64,
@@ -175,7 +180,13 @@ where
             return vec![];
         }
 
-        let points = [[0., *fmin]]
+        let anchor_y = if fmin.is_finite() {
+            *fmin - self.epsilon * fmin.abs()
+        } else {
+            *fmin
+        };
+
+        let points = [[0., anchor_y]]
             .into_iter()
             .chain(
                 rectangles_by_size
@@ -188,19 +199,24 @@ where
 
         let mut group_it = rectangles_by_size.iter_mut();
         let mut potentially_optimal = vec![];
-        // Ignore first point
-        for [group_size, group_min_f_graph_pos] in lower_hull_optimal.iter().skip(1) {
-            // Find group and extract potentially optimal
+        // Ignore first point (the y-axis anchor)
+        for &[group_size, group_min_f_graph_pos] in lower_hull_optimal.iter().skip(1) {
+            // Find the exact matching group in `rectangles_by_size`
             let group = loop {
                 let Some(group) = group_it.next() else {
                     unreachable!("there should always be a matching group in the hull");
                 };
-                if (*group_size - group.size.to_f64().unwrap()).abs() < f64::EPSILON {
+                if group.size.to_f64().unwrap().total_cmp(&group_size).is_eq()
+                    && group
+                        .min_f_graph_pos()
+                        .total_cmp(&group_min_f_graph_pos)
+                        .is_eq()
+                {
                     break group;
                 }
             };
-            while !group.rectangles.is_empty()
-                && (group.min_f_graph_pos() - *group_min_f_graph_pos).abs() < f64::EPSILON
+            while let Some(rect) = group.rectangles.peek()
+                && rect.f_graph_pos.total_cmp(&group_min_f_graph_pos).is_eq()
             {
                 potentially_optimal.push(group.rectangles.pop().unwrap());
             }
@@ -324,7 +340,7 @@ mod test {
     use lyon_geom::euclid::default::Vector3D;
     use ndarray::Array;
 
-    use super::AdcDirect;
+    use super::{AdcDirect, DEFAULT_EPSILON};
     use crate::ColorModel;
 
     #[test]
@@ -334,6 +350,7 @@ mod test {
             bounds: Array::from_elem(2, [-10., 10.]),
             max_evaluations: Some(10_000),
             max_iterations: None,
+            epsilon: DEFAULT_EPSILON,
         };
         assert!(direct.run().1.abs() < f64::EPSILON);
     }
@@ -361,6 +378,7 @@ mod test {
             bounds: Array::from_elem(implements.len(), [0., 1.]),
             max_evaluations: Some(10_000),
             max_iterations: None,
+            epsilon: DEFAULT_EPSILON,
         };
         let (res, cost) = direct.run();
         let weighted_vector = implements

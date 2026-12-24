@@ -3,7 +3,10 @@ use ndarray::{Array, Array3, ArrayView1, ArrayView3, s};
 use tracing::debug;
 
 use super::Color;
-use crate::{ColorModel, kbn_summation, optimize::adc_direct::AdcDirect};
+use crate::{
+    ColorModel, kbn_summation,
+    optimize::adc_direct::{AdcDirect, DEFAULT_EPSILON},
+};
 
 impl ColorModel {
     pub fn approximate(self, image: ArrayView3<f64>, palette: &[Color]) -> Array3<f64> {
@@ -59,6 +62,7 @@ impl ColorModel {
                     // max_iterations: Some(100),
                     max_evaluations: Some(10_000),
                     max_iterations: None,
+                    epsilon: DEFAULT_EPSILON,
                 };
 
                 let (best, _best_cost) = direct.run();
