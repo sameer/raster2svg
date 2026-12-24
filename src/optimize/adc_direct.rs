@@ -23,6 +23,7 @@ use num_rational::Rational64;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use rustc_hash::FxHashMap as HashMap;
 
+use super::EpsilonScaling;
 use crate::voronoi::hull::lower_convex_hull;
 
 /// Standard DIRECT / ADC-DIRECT sufficient-improvement parameter (Jones et al. 1993; Finkel 2003).
@@ -38,11 +39,16 @@ where
     pub max_iterations: Option<usize>,
     /// Sufficient-improvement parameter controlling global vs. local search balance.
     pub epsilon: f64,
+    /// Controls how `epsilon` is scaled (`|fmin|` vs `fmedian - fmin`).
+    pub epsilon_scaling: EpsilonScaling,
+    /// Selects at most one rectangle per optimal size group to reduce global drag.
+    pub reduce_global_drag: bool,
 }
 
 #[derive(Debug)]
 struct AdcDirectState {
     iterations: usize,
+    sampled_values: Vec<f64>,
     evaluations: HashMap<Array1<Rational64>, f64>,
     rectangles_by_size: Vec<Group>,
     dimension_split_counters: Vec<usize>,
@@ -117,6 +123,7 @@ where
 
         let mut state = AdcDirectState {
             iterations: 0,
+            sampled_values: vec![],
             evaluations: HashMap::default(),
             rectangles_by_size: vec![],
             dimension_split_counters: vec![0; self.bounds.len()],
@@ -157,6 +164,9 @@ where
         let b = Array1::from_elem(dimensions, Rational64::one());
         let f_a = self.evaluate(a.view());
         let f_b = self.evaluate(b.view());
+        if self.epsilon_scaling == EpsilonScaling::Median {
+            state.sampled_values.extend([f_a, f_b]);
+        }
         state
             .evaluations
             .extend([(a.clone(), f_a), (b.clone(), f_b)]);
@@ -171,6 +181,7 @@ where
     fn extract_potentially_optimal(
         &self,
         AdcDirectState {
+            sampled_values,
             rectangles_by_size,
             fmin,
             ..
@@ -181,7 +192,8 @@ where
         }
 
         let anchor_y = if fmin.is_finite() {
-            *fmin - self.epsilon * fmin.abs()
+            let scale = self.epsilon_scaling.scale(*fmin, sampled_values);
+            *fmin - self.epsilon * scale
         } else {
             *fmin
         };
@@ -219,6 +231,9 @@ where
                 && rect.f_graph_pos.total_cmp(&group_min_f_graph_pos).is_eq()
             {
                 potentially_optimal.push(group.rectangles.pop().unwrap());
+                if self.reduce_global_drag {
+                    break;
+                }
             }
         }
         rectangles_by_size.retain(|g| !g.rectangles.is_empty());
@@ -231,6 +246,7 @@ where
         &self,
         Rectangle { a, b, .. }: Rectangle,
         AdcDirectState {
+            sampled_values,
             evaluations,
             rectangles_by_size,
             dimension_split_counters,
@@ -266,12 +282,20 @@ where
 
         let f_a = *evaluations.get(&a).unwrap();
         let f_b = *evaluations.get(&b).unwrap();
-        let f_u = *evaluations
-            .entry(u.clone())
-            .or_insert_with(|| self.evaluate(u.view()));
-        let f_v = *evaluations
-            .entry(v.clone())
-            .or_insert_with(|| self.evaluate(v.view()));
+        let f_u = *evaluations.entry(u.clone()).or_insert_with(|| {
+            let val = self.evaluate(u.view());
+            if self.epsilon_scaling == EpsilonScaling::Median {
+                sampled_values.push(val);
+            }
+            val
+        });
+        let f_v = *evaluations.entry(v.clone()).or_insert_with(|| {
+            let val = self.evaluate(v.view());
+            if self.epsilon_scaling == EpsilonScaling::Median {
+                sampled_values.push(val);
+            }
+            val
+        });
 
         if f_u < *fmin {
             *xmin = u.clone();
@@ -341,7 +365,7 @@ mod test {
     use ndarray::Array;
 
     use super::{AdcDirect, DEFAULT_EPSILON};
-    use crate::ColorModel;
+    use crate::{ColorModel, optimize::EpsilonScaling};
 
     #[test]
     fn test_direct() {
@@ -351,6 +375,8 @@ mod test {
             max_evaluations: Some(10_000),
             max_iterations: None,
             epsilon: DEFAULT_EPSILON,
+            epsilon_scaling: EpsilonScaling::default(),
+            reduce_global_drag: false,
         };
         assert!(direct.run().1.abs() < f64::EPSILON);
     }
@@ -379,6 +405,8 @@ mod test {
             max_evaluations: Some(10_000),
             max_iterations: None,
             epsilon: DEFAULT_EPSILON,
+            epsilon_scaling: EpsilonScaling::default(),
+            reduce_global_drag: false,
         };
         let (res, cost) = direct.run();
         let weighted_vector = implements

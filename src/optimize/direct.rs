@@ -9,6 +9,8 @@ use ndarray::{Array1, Array2, ArrayView1, Axis, azip, s, stack};
 use num_rational::Rational64;
 use num_traits::ToPrimitive;
 
+use super::EpsilonScaling;
+
 pub struct Direct<F>
 where
     F: Fn(ArrayView1<f64>) -> f64,
@@ -19,6 +21,8 @@ where
     pub max_iterations: Option<usize>,
     /// Enables DIRECT-restart.
     pub adapt_epsilon: bool,
+    /// Controls how `epsilon` is scaled (`|fmin|` vs `fmedian - fmin`).
+    pub epsilon_scaling: EpsilonScaling,
     /// Enables recommended DIRECT revisions that reduce global drag.
     pub reduce_global_drag: bool,
     /// Controls how DIRECT groups rectangles
@@ -28,6 +32,7 @@ where
 #[derive(Debug)]
 struct DirectState {
     epsilon: AdaptiveEpsilon,
+    sampled_values: Vec<f64>,
     iterations: usize,
     evaluations: usize,
     rectangles_by_size: Vec<Group>,
@@ -105,6 +110,7 @@ where
 
         let mut state = DirectState {
             epsilon: AdaptiveEpsilon::new(self.adapt_epsilon),
+            sampled_values: vec![],
             iterations: 0,
             evaluations: 0,
             rectangles_by_size: vec![],
@@ -130,15 +136,25 @@ where
             if potentially_optimal.is_empty() {
                 break;
             }
-            let mut improved = false;
+            let prev_fmin = state.fmin;
             for rectangle in potentially_optimal {
                 let (split_xmin, split_fmin) = self.split(rectangle, &mut state);
                 if split_fmin < state.fmin {
                     state.xmin = split_xmin;
                     state.fmin = split_fmin;
-                    improved = true;
                 }
             }
+            let improved = match self.epsilon_scaling {
+                EpsilonScaling::FMin => state.fmin < prev_fmin,
+                // Jones & Martins (2020), Eq. 6: require non-trivial improvement relative to median spread.
+                EpsilonScaling::Median => {
+                    let spread = self
+                        .epsilon_scaling
+                        .scale(prev_fmin, &mut state.sampled_values);
+                    state.fmin < prev_fmin
+                        && (!spread.is_finite() || prev_fmin - state.fmin >= 1e-4 * spread)
+                }
+            };
             if improved {
                 state.epsilon.improved(state.iterations);
             } else {
@@ -157,6 +173,9 @@ where
 
         let center_eval = self.evaluate(center.view());
         state.evaluations += 1;
+        if self.epsilon_scaling == EpsilonScaling::Median {
+            state.sampled_values.push(center_eval);
+        }
         let rectangle = Rectangle {
             center,
             bound_lengths,
@@ -178,12 +197,26 @@ where
         &self,
         DirectState {
             epsilon,
+            sampled_values,
             rectangles_by_size,
             fmin,
             ..
         }: &mut DirectState,
     ) -> Vec<Rectangle> {
-        let fmin_is_zero = fmin.abs() < f64::EPSILON;
+        let scale = self.epsilon_scaling.scale(*fmin, sampled_values);
+        let target = if fmin.is_finite() && scale.is_finite() {
+            *fmin - epsilon.value() * scale
+        } else {
+            *fmin
+        };
+
+        let slope = |f_hi: f64, f_lo: f64, d_diff: f64| -> f64 {
+            if f_hi.total_cmp(&f_lo).is_eq() {
+                0.
+            } else {
+                (f_hi - f_lo) / d_diff
+            }
+        };
 
         let mut potentially_optimal_group_indices = vec![];
 
@@ -193,15 +226,21 @@ where
             let maximum_smaller_diff = rectangles_by_size[..j]
                 .iter()
                 .map(|smaller_group| {
-                    (group.fmin() - smaller_group.fmin())
-                        / (group_size - self.size_to_f64(smaller_group.size))
+                    slope(
+                        group.fmin(),
+                        smaller_group.fmin(),
+                        group_size - self.size_to_f64(smaller_group.size),
+                    )
                 })
                 .max_by(f64::total_cmp);
             let minimum_larger_diff = rectangles_by_size[j + 1..]
                 .iter()
                 .map(|larger_group| {
-                    (larger_group.fmin() - group.fmin())
-                        / (self.size_to_f64(larger_group.size) - group_size)
+                    slope(
+                        larger_group.fmin(),
+                        group.fmin(),
+                        self.size_to_f64(larger_group.size) - group_size,
+                    )
                 })
                 .min_by(f64::total_cmp);
 
@@ -210,15 +249,10 @@ where
                 let lemma_7_satisfied = minimum_larger_diff > 0.
                     && maximum_smaller_diff
                         .is_none_or(|max_smaller| max_smaller <= minimum_larger_diff);
-                let lemma_8_or_9_satisfied = if !fmin_is_zero {
-                    // Lemma 3.3 (8)
-                    epsilon.value()
-                        <= (*fmin - group.fmin()) / fmin.abs()
-                            + group_size / fmin.abs() * minimum_larger_diff
-                } else {
-                    // Lemma 3.3 (9)
-                    group.fmin() <= group_size * minimum_larger_diff
-                };
+                // Lemma 3.3 (8)/(9) unified: f(c_j) - d_j * K <= fmin - epsilon * scale
+                let lemma_8_or_9_satisfied = group.fmin().is_finite()
+                    && fmin.is_finite()
+                    && group.fmin() - group_size * minimum_larger_diff <= target;
 
                 lemma_7_satisfied && lemma_8_or_9_satisfied
             } else {
@@ -260,6 +294,7 @@ where
         &self,
         rectangle: Rectangle,
         DirectState {
+            sampled_values,
             evaluations,
             rectangles_by_size,
             dimension_split_counters,
@@ -315,6 +350,9 @@ where
         // evaluate function for each c +/- δ_e (indices x 2)
         let f_c_δ_e = c_δ_e.map_axis(Axis(2), |x| self.evaluate(x));
         *evaluations += f_c_δ_e.len();
+        if self.epsilon_scaling == EpsilonScaling::Median {
+            sampled_values.extend(f_c_δ_e.iter().copied());
+        }
 
         let (f_c_δ_e_min_index, f_c_δ_e_min_value) = f_c_δ_e
             .indexed_iter()
@@ -506,7 +544,10 @@ mod test {
     use ndarray::Array;
 
     use super::Direct;
-    use crate::{ColorModel, optimize::direct::SizeMetric};
+    use crate::{
+        ColorModel,
+        optimize::{EpsilonScaling, direct::SizeMetric},
+    };
 
     #[test]
     fn test_direct() {
@@ -516,6 +557,7 @@ mod test {
             max_evaluations: Some(1000),
             max_iterations: None,
             adapt_epsilon: false,
+            epsilon_scaling: EpsilonScaling::default(),
             reduce_global_drag: false,
             size_metric: SizeMetric::L1,
         };
@@ -546,6 +588,7 @@ mod test {
             max_evaluations: Some(40_000),
             max_iterations: None,
             adapt_epsilon: false,
+            epsilon_scaling: EpsilonScaling::default(),
             reduce_global_drag: false,
             size_metric: SizeMetric::L1,
         };

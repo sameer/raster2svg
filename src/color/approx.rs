@@ -5,7 +5,10 @@ use tracing::debug;
 use super::Color;
 use crate::{
     ColorModel, kbn_summation,
-    optimize::adc_direct::{AdcDirect, DEFAULT_EPSILON},
+    optimize::{
+        EpsilonScaling,
+        adc_direct::{AdcDirect, DEFAULT_EPSILON},
+    },
 };
 
 impl ColorModel {
@@ -63,6 +66,8 @@ impl ColorModel {
                     max_evaluations: Some(10_000),
                     max_iterations: None,
                     epsilon: DEFAULT_EPSILON,
+                    epsilon_scaling: EpsilonScaling::Median,
+                    reduce_global_drag: true,
                 };
 
                 let (best, _best_cost) = direct.run();
