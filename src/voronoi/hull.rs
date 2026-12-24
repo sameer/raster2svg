@@ -1,9 +1,7 @@
 use std::{
     cmp::PartialOrd,
-    ops::{Add, Mul},
+    ops::{Mul, Sub},
 };
-
-use num_traits::Zero;
 
 /// Andrew's monotone chain convex hull algorithm
 ///
@@ -12,9 +10,13 @@ use num_traits::Zero;
 /// <https://en.wikibooks.org/wiki/Algorithm_Implementation/Geometry/Convex_hull/Monotone_chain>
 pub fn convex_hull<T>(points: &[[T; 2]]) -> Vec<[T; 2]>
 where
-    T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
+    T: Sub<Output = T> + Mul<Output = T> + Copy + PartialOrd,
 {
     let mut lower = lower_convex_hull(points);
+    // Not a shape
+    if lower.len() <= 1 {
+        return lower;
+    }
     lower.pop();
 
     let mut upper = upper_convex_hull(points);
@@ -27,10 +29,13 @@ where
 /// Lower half of [`convex_hull`].
 pub fn lower_convex_hull<T>(points: &[[T; 2]]) -> Vec<[T; 2]>
 where
-    T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
+    T: Sub<Output = T> + Mul<Output = T> + Copy + PartialOrd,
 {
     let mut lower = Vec::with_capacity(points.len() / 2);
     for point in points {
+        if lower.last() == Some(point) {
+            continue;
+        }
         while lower.len() >= 2
             && !is_counter_clockwise(lower[lower.len() - 2], lower[lower.len() - 1], *point)
         {
@@ -44,10 +49,13 @@ where
 /// Upper half of [`convex_hull`].
 pub fn upper_convex_hull<T>(points: &[[T; 2]]) -> Vec<[T; 2]>
 where
-    T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
+    T: Sub<Output = T> + Mul<Output = T> + Copy + PartialOrd,
 {
     let mut upper = Vec::with_capacity(points.len() / 2);
     for point in points.iter().rev() {
+        if upper.last() == Some(point) {
+            continue;
+        }
         while upper.len() >= 2
             && !is_counter_clockwise(upper[upper.len() - 2], upper[upper.len() - 1], *point)
         {
@@ -58,17 +66,12 @@ where
     upper
 }
 
-/// Check whether there is a counter-clockwise turn using the cross product of ca and cb interpreted as 3D vectors.
+/// Check whether `a -> b -> c` is a strict counter-clockwise turn using the 2D cross product `(b - a) x (c - a)`.
 fn is_counter_clockwise<T>(a: [T; 2], b: [T; 2], c: [T; 2]) -> bool
 where
-    T: Zero + Mul<Output = T> + Add<Output = T> + Copy + PartialOrd,
+    T: Sub<Output = T> + Mul<Output = T> + Copy + PartialOrd,
 {
-    #[allow(clippy::suspicious_operation_groupings)]
-    let positive = a[0] * b[1] + c[0] * c[1] + a[1] * c[0] + c[1] * b[0];
-    #[allow(clippy::suspicious_operation_groupings)]
-    let negative = a[0] * c[1] + c[0] * b[1] + a[1] * b[0] + c[1] * c[0];
-
-    positive > negative
+    (b[0] - a[0]) * (c[1] - a[1]) > (b[1] - a[1]) * (c[0] - a[0])
 }
 
 #[cfg(test)]
