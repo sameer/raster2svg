@@ -1,4 +1,4 @@
-use std::sync::Once;
+use std::{num::NonZeroUsize, sync::Once};
 
 use cairo::{Context, LineCap, LineJoin, Matrix};
 use lyon_geom::{Point, point};
@@ -57,6 +57,10 @@ pub fn render_stipple_based(
     matrix: Matrix,
 ) {
     let (_, width, height) = class_images.dim();
+    let (Some(width), Some(height)) = (NonZeroUsize::new(width), NonZeroUsize::new(height)) else {
+        warn!("Image has zero width or height, skipping");
+        return;
+    };
     let class_to_sites =
         run_mlbg_stippling(class_images, implement_diameters_in_pixels, super_sample);
 
@@ -192,6 +196,11 @@ fn run_mlbg_stippling(
         .map(|diameter| (diameter / 2.).powi(2) * std::f64::consts::PI)
         .collect::<Vec<_>>();
     let (classes, width, height) = class_images.dim();
+    let (Some(width_nz), Some(height_nz)) = (NonZeroUsize::new(width), NonZeroUsize::new(height))
+    else {
+        return vec![vec![]; classes];
+    };
+    let dimensions = [width_nz, height_nz];
     let upper_bound = point((width - 1) as f64, (height - 1) as f64);
     let mut rng = rng();
     let mut class_to_sites = (0..classes)
@@ -229,7 +238,7 @@ fn run_mlbg_stippling(
                         })
                 })
                 .collect::<Vec<_>>();
-            let global_colored_pixels = jump_flooding_voronoi(&global_sites, [width, height]);
+            let global_colored_pixels = jump_flooding_voronoi(&global_sites, dimensions);
             let global_sites_to_points =
                 colors_to_assignments(&global_sites, global_colored_pixels.view());
             global_sites_to_points
@@ -275,7 +284,7 @@ fn run_mlbg_stippling(
                         return vec![];
                     }
                     debug!("JFA class {k}");
-                    let colored_pixels = jump_flooding_voronoi(sites, [width, height]);
+                    let colored_pixels = jump_flooding_voronoi(sites, dimensions);
                     let site_to_points = colors_to_assignments(sites, colored_pixels.view());
                     debug!("Assign class {k}");
 

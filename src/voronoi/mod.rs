@@ -2,6 +2,7 @@ use std::{
     fmt::{Debug, Write},
     hash::Hash,
     io::Write as IoWrite,
+    num::NonZeroUsize,
 };
 
 use lyon_geom::{Angle, Line, LineSegment, Point, Vector, euclid::Vector2D, point};
@@ -18,7 +19,7 @@ pub mod hull;
 /// An arbitrary Voronoi site with up to N dimensions.
 pub trait Site<const N: usize, T: PrimInt + FromPrimitive + Debug> {
     fn dist(&self, point: [T; N]) -> f64;
-    fn seeds(&self, dimensions: &[usize; N]) -> Vec<[T; N]>;
+    fn seeds(&self, dimensions: &[NonZeroUsize; N]) -> Vec<[T; N]>;
 }
 
 /// 0D site (point)
@@ -29,7 +30,7 @@ where
     fn dist(&self, point: [T; N]) -> f64 {
         abs_distance_squared(*self, point).to_f64().unwrap()
     }
-    fn seeds(&self, _dimensions: &[usize; N]) -> Vec<[T; N]> {
+    fn seeds(&self, _dimensions: &[NonZeroUsize; N]) -> Vec<[T; N]> {
         vec![*self]
     }
 }
@@ -46,7 +47,7 @@ where
     fn dist(&self, point: [T; N]) -> f64 {
         abs_distance_squared(self.site, point).to_f64().unwrap()
     }
-    fn seeds(&self, _dimensions: &[usize; N]) -> Vec<[T; N]> {
+    fn seeds(&self, _dimensions: &[NonZeroUsize; N]) -> Vec<[T; N]> {
         vec![self.site]
     }
 }
@@ -70,31 +71,39 @@ where
     }
 
     /// All integer points close to the line
-    fn seeds(&self, [width, height]: &[usize; 2]) -> Vec<[T; 2]> {
+    fn seeds(&self, &[width, height]: &[NonZeroUsize; 2]) -> Vec<[T; 2]> {
         let mut seeds = HashSet::default();
 
-        let width = (width - 1) as f64;
-        let height = (height - 1) as f64;
+        let max_x = (width.get() - 1) as f64;
+        let max_y = (height.get() - 1) as f64;
 
-        {
-            let start_x = self.from.x.min(self.to.x).floor().clamp(0., width);
-            let end_x = self.from.x.max(self.to.x).ceil().clamp(0., width);
-            let mut x = start_x;
-            while x <= end_x {
-                let y = self.solve_y_for_x(x).round().clamp(0., height);
-                seeds.insert([T::from_f64(x).unwrap(), T::from_f64(y).unwrap()]);
-                x += 1.;
-            }
+        seeds.extend([self.from, self.to].into_iter().map(|endpoint| {
+            [
+                T::from_f64(endpoint.x.round().clamp(0., max_x)).unwrap(),
+                T::from_f64(endpoint.y.round().clamp(0., max_y)).unwrap(),
+            ]
+        }));
+
+        let dx = self.to.x - self.from.x;
+        if dx.abs() > f64::EPSILON {
+            let start_x = self.from.x.min(self.to.x).ceil().clamp(0., max_x) as usize;
+            let end_x = self.from.x.max(self.to.x).floor().clamp(0., max_x) as usize;
+            seeds.extend((start_x..=end_x).map(|x| {
+                let t = ((x as f64 - self.from.x) / dx).clamp(0., 1.);
+                let y = self.sample(t).y.round().clamp(0., max_y);
+                [T::from_usize(x).unwrap(), T::from_f64(y).unwrap()]
+            }));
         }
-        {
-            let start_y = self.from.y.min(self.to.y).floor().clamp(0., height);
-            let end_y = self.from.y.max(self.to.y).ceil().clamp(0., height);
-            let mut y = start_y;
-            while y <= end_y {
-                let x = self.solve_x_for_y(y).round().clamp(0., width);
-                seeds.insert([T::from_f64(x).unwrap(), T::from_f64(y).unwrap()]);
-                y += 1.;
-            }
+
+        let dy = self.to.y - self.from.y;
+        if dy.abs() > f64::EPSILON {
+            let start_y = self.from.y.min(self.to.y).ceil().clamp(0., max_y) as usize;
+            let end_y = self.from.y.max(self.to.y).floor().clamp(0., max_y) as usize;
+            seeds.extend((start_y..=end_y).map(|y| {
+                let t = ((y as f64 - self.from.y) / dy).clamp(0., 1.);
+                let x = self.sample(t).x.round().clamp(0., max_x);
+                [T::from_f64(x).unwrap(), T::from_usize(y).unwrap()]
+            }));
         }
 
         seeds.into_iter().collect()
@@ -113,33 +122,46 @@ pub fn jump_flooding_voronoi<
     T: PrimInt + FromPrimitive + Debug + Send + Sync,
 >(
     sites: &[S],
-    dimensions: [usize; 2],
+    dimensions: [NonZeroUsize; 2],
 ) -> Array<usize, IxDyn> {
     const N: usize = 2;
     if N != 2 {
         unimplemented!();
     }
+    let dims = dimensions.map(NonZeroUsize::get);
     // use usize::MAX to represent colorless cells
-    let mut grid = Array::from_elem(IxDyn(&dimensions), usize::MAX);
+    let mut grid = Array::from_elem(IxDyn(&dims), usize::MAX);
 
     if sites.is_empty() {
         return grid;
     }
 
     // Prime JFA with seeds
-    sites.iter().enumerate().for_each(|(color, site)| {
+    for (color, site) in sites.iter().enumerate() {
         for seed in site.seeds(&dimensions) {
             let mut index = [0usize; N];
+            let mut in_bounds = true;
             for i in 0..N {
-                index[i] = seed[i].to_usize().unwrap();
+                match seed[i].to_usize() {
+                    Some(coord) if coord < dims[i] => index[i] = coord,
+                    _ => {
+                        in_bounds = false;
+                        break;
+                    }
+                }
             }
-            grid[index.as_slice()] = color;
+            if !in_bounds {
+                continue;
+            }
+            let cell = &mut grid[index.as_slice()];
+            if *cell == usize::MAX || site.dist(seed) < sites[*cell].dist(seed) {
+                *cell = color;
+            }
         }
-    });
+    }
 
     // Needed to parallelize JFA
-    let width = dimensions[0];
-    let height = dimensions[1];
+    let [width, height] = dims;
     let positions = Array::from_iter((0..width).flat_map(|x| {
         (0..height).map(move |y| [T::from_usize(x).unwrap(), T::from_usize(y).unwrap()])
     }))
@@ -149,7 +171,7 @@ pub fn jump_flooding_voronoi<
     let mut scratchpad = grid.clone();
 
     // First round is of size n/2 where n is a power of 2
-    let max_dim = dimensions.iter().max().unwrap();
+    let max_dim = dims.iter().max().unwrap();
     let mut round_step = max_dim
         .checked_next_power_of_two()
         .map_or_else(|| (max_dim / 2).next_power_of_two(), |x| x / 2);
@@ -172,6 +194,9 @@ pub fn jump_flooding_voronoi<
             [0, 1],
             [1, 1],
         ] {
+            if (x_dir != 0 && round_step >= width) || (y_dir != 0 && round_step >= height) {
+                continue;
+            }
             let center_slice_info =
                 get_slice_info_for_offset(-x_dir * round_step as i32, -y_dir * round_step as i32);
             let kernel_slice_info =
@@ -572,6 +597,8 @@ fn vertex_to_point<T: PrimInt>(vertex: &[T; 2]) -> Point<f64> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
+
     use super::jump_flooding_voronoi;
     use crate::math::abs_distance_squared;
 
@@ -586,7 +613,13 @@ mod tests {
             [WIDTH as i64 - 1, HEIGHT as i64 - 1],
             [WIDTH as i64 / 2, HEIGHT as i64 / 2],
         ];
-        let assignments = jump_flooding_voronoi(&sites, [WIDTH, HEIGHT]);
+        let assignments = jump_flooding_voronoi(
+            &sites,
+            [
+                NonZeroUsize::new(WIDTH).unwrap(),
+                NonZeroUsize::new(HEIGHT).unwrap(),
+            ],
+        );
         for j in 0..HEIGHT {
             for i in 0..WIDTH {
                 let min_distance = sites
