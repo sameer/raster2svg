@@ -66,7 +66,7 @@ impl PartialOrd for Rectangle {
 /// For ergonomics, the order is reversed here instead of with a [std::cmp::Reverse] wrapper.
 impl Ord for Rectangle {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.fmin.partial_cmp(&other.fmin).unwrap().reverse()
+        self.fmin.total_cmp(&other.fmin).reverse()
     }
 }
 
@@ -176,14 +176,14 @@ where
                     (group.fmin() - smaller_group.fmin())
                         / (group.size - smaller_group.size).to_f64().unwrap()
                 })
-                .max_by(|a, b| a.partial_cmp(b).unwrap());
+                .max_by(f64::total_cmp);
             let minimum_larger_diff = rectangles_by_size[j + 1..]
                 .iter()
                 .map(|larger_group| {
                     (larger_group.fmin() - group.fmin())
                         / (larger_group.size - group.size).to_f64().unwrap()
                 })
-                .min_by(|a, b| a.partial_cmp(b).unwrap());
+                .min_by(f64::total_cmp);
 
             let is_potentially_optimal = if let Some(minimum_larger_diff) = minimum_larger_diff {
                 // Lemma 3.3 (7)
@@ -258,7 +258,7 @@ where
                 .copied()
                 .enumerate()
                 .max_by(|(i, a), (j, b)| {
-                    a.partial_cmp(b).unwrap().then(
+                    a.cmp(b).then(
                         dimension_split_counters[*i]
                             .cmp(&dimension_split_counters[*j])
                             .reverse(),
@@ -302,7 +302,7 @@ where
 
         let (f_c_δ_e_min_index, f_c_δ_e_min_value) = f_c_δ_e
             .indexed_iter()
-            .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
             .unwrap();
         // The minimum function evaluation found during this split
         let (split_xmin, split_fmin) = if *f_c_δ_e_min_value < rectangle.fmin {
@@ -319,13 +319,12 @@ where
         // for each j, find wj = min(c - δ_ej, c + δ_ej)
         // indices
         let w_values = f_c_δ_e.map_axis(Axis(1), |x| {
-            *x.iter().min_by(|a, b| a.partial_cmp(b).unwrap()).unwrap()
+            *x.iter().min_by(|a, b| a.total_cmp(b)).unwrap()
         });
 
         // Divide starting with the dimension with the smallest (best) wj
         let mut indices_that_sort_w = (0..w_values.len()).collect::<Vec<_>>();
-        indices_that_sort_w
-            .sort_unstable_by(|i, j| w_values[*i].partial_cmp(&w_values[*j]).unwrap());
+        indices_that_sort_w.sort_unstable_by(|i, j| w_values[*i].total_cmp(&w_values[*j]));
 
         // Each split divides into 3 rectangles.
         // Because we may have multiple splits, we keep prev_rectangle for splitting along subsequent wj.

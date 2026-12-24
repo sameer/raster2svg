@@ -77,10 +77,7 @@ impl PartialOrd for Rectangle {
 /// For ergonomics, the order is reversed here instead of with a [std::cmp::Reverse] wrapper.
 impl Ord for Rectangle {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.f_graph_pos
-            .partial_cmp(&other.f_graph_pos)
-            .unwrap()
-            .reverse()
+        self.f_graph_pos.total_cmp(&other.f_graph_pos).reverse()
     }
 }
 

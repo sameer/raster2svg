@@ -447,17 +447,11 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                 // We may see more than 2 intersections if:
                 // * Phi line intersects voronoi cell at a vertex, thus intersecting two edges of its hull
                 // * Floating point accuracy problems
-                edge_intersections_with_phi_line.sort_by(|a, b| {
-                    a.x.partial_cmp(&b.x)
-                        .unwrap()
-                        .then(a.y.partial_cmp(&b.y).unwrap())
-                });
+                edge_intersections_with_phi_line
+                    .sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
                 edge_intersections_with_phi_line.dedup_by(|a, b| a.distance_to(*b) < HULL_EPSILON);
-                edge_intersections_with_phi_line.sort_by(|a, b| {
-                    a.y.partial_cmp(&b.y)
-                        .unwrap()
-                        .then(a.x.partial_cmp(&b.x).unwrap())
-                });
+                edge_intersections_with_phi_line
+                    .sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
                 edge_intersections_with_phi_line.dedup_by(|a, b| a.distance_to(*b) < HULL_EPSILON);
 
                 cell_properties.phi_oriented_segment_through_centroid = Some(
@@ -495,11 +489,8 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                                 .clone()
                                 .filter(|v| phi_line.distance_to_point(v) < HULL_EPSILON)
                                 .collect::<Vec<_>>();
-                            vertices_on_phi_line.sort_by(|a, b| {
-                                a.x.partial_cmp(&b.x)
-                                    .unwrap()
-                                    .then(a.y.partial_cmp(&b.y).unwrap())
-                            });
+                            vertices_on_phi_line
+                                .sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
                             match vertices_on_phi_line.as_slice() {
                                 [] => {
                                     to_svg(&hull, centroid, phi_vector, other);

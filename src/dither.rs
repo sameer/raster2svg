@@ -17,7 +17,7 @@ pub trait Dither {
                 let mut color_b_sq = color.to_owned() - *b;
                 color_b_sq.mapv_inplace(|x| x.powi(2));
 
-                color_a_sq.sum().partial_cmp(&color_b_sq.sum()).unwrap()
+                color_a_sq.sum().total_cmp(&color_b_sq.sum())
             })
             .map(|(i, _)| i)
     }
