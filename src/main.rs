@@ -45,8 +45,6 @@ mod dither;
 mod filter;
 /// Graph algorithms
 mod graph;
-/// Line segment drawing and related algorithms
-mod lsd;
 /// Pure math routines
 mod math;
 /// Constrained global optimization algorithms
