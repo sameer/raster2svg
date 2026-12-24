@@ -1,11 +1,11 @@
 use std::{
-    cmp::{Ordering, Reverse},
+    cmp::Reverse,
     collections::BinaryHeap,
     fmt::Debug,
     hash::{BuildHasherDefault, Hash},
 };
 
-use num_traits::{FromPrimitive, PrimInt, Signed};
+use num_traits::{PrimInt, Signed};
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use spade::{
     SpadeNum,
@@ -14,36 +14,23 @@ use spade::{
 
 use crate::math::abs_distance_squared;
 
-#[derive(PartialEq, Eq, Hash, Debug)]
-struct PriorityQueueEdge<T: PrimInt + PartialEq + Eq + PartialOrd + Ord> {
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct PriorityQueueEdge<T: PrimInt> {
+    distance_squared: T,
     from: [T; 2],
     to: [T; 2],
-}
-
-impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> Ord for PriorityQueueEdge<T> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        abs_distance_squared(self.from, self.to).cmp(&abs_distance_squared(other.from, other.to))
-    }
-}
-
-impl<T: PrimInt + Signed + PartialEq + Eq + PartialOrd + Ord + Debug> PartialOrd
-    for PriorityQueueEdge<T>
-{
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 /// Given the delaunay triangulation of 2D points, compute the MST with Prim's algorithm in O(E log(v)) time.
 ///
 /// <https://en.wikipedia.org/wiki/Euclidean_minimum_spanning_tree#Algorithms_for_computing_EMSTs_in_two_dimensions>
 pub fn compute_mst<T>(
-    points: &[[T; 2]],
     delaunay: &IntDelaunayTriangulation<[T; 2], DelaunayTreeLocate<[T; 2]>>,
 ) -> Vec<[[T; 2]; 2]>
 where
-    T: PrimInt + Signed + FromPrimitive + Hash + Debug + SpadeNum,
+    T: PrimInt + Signed + Hash + Debug + SpadeNum,
 {
+    let num_vertices = delaunay.num_vertices();
     let edges_by_vertex: HashMap<_, Vec<_>> = delaunay
         .vertices()
         .map(|vertex| {
@@ -54,48 +41,46 @@ where
                     .ccw_out_edges()
                     .map(|edge| {
                         let to = *edge.to();
-                        PriorityQueueEdge { from, to }
+                        PriorityQueueEdge {
+                            distance_squared: abs_distance_squared(from, to),
+                            from,
+                            to,
+                        }
                     })
                     .collect(),
             )
         })
         .collect();
 
-    let mut in_mst = HashSet::with_capacity_and_hasher(points.len(), BuildHasherDefault::default());
+    let mut in_mst = HashSet::with_capacity_and_hasher(num_vertices, BuildHasherDefault::default());
     let mut edge_priority_queue = BinaryHeap::new();
 
     // Kickstart MST with 1 vertex
-    if !points.is_empty() {
-        let first_vertex = points[0];
+    if let Some(first_vertex) = delaunay.vertices().next() {
+        let first_vertex = *first_vertex;
         in_mst.insert(first_vertex);
         edge_priority_queue.extend(edges_by_vertex[&first_vertex].iter().map(Reverse));
     }
 
-    let mut mst = Vec::with_capacity(points.len().saturating_sub(1));
-    while let Some(shortest_edge) = edge_priority_queue.pop() {
+    let mut mst = Vec::with_capacity(num_vertices.saturating_sub(1));
+    while let Some(Reverse(shortest_edge)) = edge_priority_queue.pop() {
         // Claim: we know the "from" of the shortest edge will always be
         // in the MST, because all edges in the priority queue point
         // outwards from the tree built so far.
-        match in_mst.contains(&shortest_edge.0.to) {
-            // Edge would not add a new point to the MST
-            true => continue,
-            // Add edges introduced by new vertex
-            false => {
-                let to = &shortest_edge.0.to;
-                in_mst.insert(*to);
-                mst.push([shortest_edge.0.from, shortest_edge.0.to]);
+        if !in_mst.insert(shortest_edge.to) {
+            continue;
+        }
+        mst.push([shortest_edge.from, shortest_edge.to]);
 
-                edge_priority_queue.extend(
-                    edges_by_vertex[&shortest_edge.0.to]
-                        .iter()
-                        .filter(|edge| !in_mst.contains(&edge.to))
-                        .map(Reverse),
-                );
-                if mst.len() == points.len().saturating_sub(1) {
-                    // Early stopping condition, MST already has all the edges
-                    break;
-                }
-            }
+        edge_priority_queue.extend(
+            edges_by_vertex[&shortest_edge.to]
+                .iter()
+                .filter(|edge| !in_mst.contains(&edge.to))
+                .map(Reverse),
+        );
+        if mst.len() == num_vertices.saturating_sub(1) {
+            // Early stopping condition, MST already has all the edges
+            break;
         }
     }
     mst
@@ -110,7 +95,7 @@ fn test_mst_is_correct_for_trivial_case() {
         delaunay.insert(*point);
     }
     assert_eq!(
-        compute_mst(&points, &delaunay),
+        compute_mst(&delaunay),
         &[[[0, 0], [1, 1]], [[1, 1], [2, 2]]]
     );
 }

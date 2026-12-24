@@ -144,7 +144,7 @@ pub fn render_stipple_based(
                     ctx.set_matrix(Matrix::identity());
                     ctx.stroke().unwrap();
                 } else {
-                    let tree = mst::compute_mst(&voronoi_sites, &delaunay);
+                    let tree = mst::compute_mst(&delaunay);
                     if let Style::Mst = style {
                         debug!("Draw to svg");
                         ctx.set_matrix(matrix);
