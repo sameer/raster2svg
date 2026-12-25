@@ -13,7 +13,7 @@ pub fn render_fdog_based(
     _style: Style,
     ctx: &Context,
     matrix: Matrix,
-) {
+) -> Result<(), cairo::Error> {
     let mut image = image.to_owned();
     // Need to invert image for the sake of fdog
     image.par_mapv_inplace(|x| 1.0 - x);
@@ -26,7 +26,8 @@ pub fn render_fdog_based(
             ctx.move_to(pos.0 as f64, pos.1 as f64);
             ctx.rectangle(pos.0 as f64, pos.1 as f64, 1.0, 1.0);
             ctx.set_matrix(Matrix::identity());
-            ctx.fill().expect("cairo fill failed");
+            ctx.fill()?;
         }
     }
+    Ok(())
 }

@@ -141,7 +141,7 @@ impl FromStr for Implement {
     }
 }
 
-fn main() -> io::Result<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::var("RUST_LOG").is_err() {
         // SAFETY: no multi-threading at this invocation point.
         unsafe { env::set_var("RUST_LOG", "raster2svg=info") }
@@ -151,8 +151,7 @@ fn main() -> io::Result<()> {
             .with_max_level(LevelFilter::DEBUG)
             .compact()
             .finish(),
-    )
-    .expect("global tracing subscriber should not already be set");
+    )?;
 
     let opt = parse_opts()?;
     let image = load_image(&opt.file)?;
@@ -160,7 +159,7 @@ fn main() -> io::Result<()> {
     let mut image_in_implements =
         apply_color_method(image.view(), opt.color_method, opt.color_model, &palette);
     linearize(&mut image_in_implements, opt.style);
-    draw(image_in_implements.view(), &opt);
+    draw(image_in_implements.view(), &opt)?;
     Ok(())
 }
 
@@ -177,18 +176,17 @@ fn parse_opts() -> io::Result<Opt> {
     }
 }
 
-fn load_image(file: &Option<PathBuf>) -> io::Result<Array2<[f64; 3]>> {
+fn load_image(file: &Option<PathBuf>) -> Result<Array2<[f64; 3]>, Box<dyn std::error::Error>> {
     let image = match file {
-        Some(filepath) => ImageReader::open(filepath)?.decode(),
+        Some(filepath) => ImageReader::open(filepath)?.decode()?,
         None => {
             info!("Reading from stdin");
             let mut bytes = vec![];
             io::stdin().read_to_end(&mut bytes)?;
             let cursor = io::Cursor::new(bytes);
-            ImageReader::new(cursor).decode()
+            ImageReader::new(cursor).decode()?
         }
     }
-    .expect("not an image")
     .to_rgb16();
 
     Ok(Array2::from_shape_fn(
@@ -256,8 +254,9 @@ fn apply_color_method(
                 }
             }
             #[cfg(debug_assertions)]
-            buf.save("x.png")
-                .expect("failed to save debug dither image");
+            if let Err(err) = buf.save("x.png") {
+                warn!("failed to save debug dither image: {err}");
+            }
             image_in_implements
         }
         ColorMethod::Vector => color_model.approximate(image, palette),
@@ -273,7 +272,7 @@ fn linearize(image: &mut Array3<f64>, style: Style) {
     }
 }
 
-fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
+fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) -> Result<(), cairo::Error> {
     let mm_per_inch = Length::new::<inch>(1.).get::<millimeter>();
     let dots_per_mm = opt.dots_per_inch / mm_per_inch;
 
@@ -283,17 +282,15 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
         (image_in_implements.raw_dim()[2] as f64 / dots_per_mm / opt.super_sample as f64).round();
 
     let mut surf = match &opt.out {
-        Some(_) => cairo::SvgSurface::new(width, height, opt.out.as_ref())
-            .expect("failed to create SVG surface"),
-        None => cairo::SvgSurface::for_stream(width, height, std::io::stdout())
-            .expect("failed to create stdout SVG surface"),
+        Some(_) => cairo::SvgSurface::new(width, height, opt.out.as_ref())?,
+        None => cairo::SvgSurface::for_stream(width, height, std::io::stdout())?,
     };
     surf.set_document_unit(SvgUnit::Mm);
-    let ctx = Context::new(&surf).expect("failed to create Cairo context");
+    let ctx = Context::new(&surf)?;
 
     ctx.set_source_rgb(1., 1., 1.);
     ctx.rectangle(0., 0., width, height);
-    ctx.fill().expect("failed to fill SVG background");
+    ctx.fill()?;
 
     match opt.style {
         Style::Stipple | Style::Tsp | Style::Mst | Style::Triangulation | Style::Voronoi => {
@@ -323,7 +320,7 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
                 opt.super_sample,
                 opt.style,
                 &ctx,
-            );
+            )?;
         }
         Style::EdgesPlusHatching => {
             todo!()
@@ -341,9 +338,10 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
             //                     );
             //                     mat
             //                 },
-            //             )
+            //             )?;
         }
     }
+    Ok(())
 }
 
 /// Utility function for applying windowed offset functions like convolution on a 2D ndarray array

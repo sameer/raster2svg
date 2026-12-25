@@ -34,11 +34,11 @@ pub fn render_stipple_based(
     super_sample: usize,
     style: Style,
     ctx: &Context,
-) {
+) -> Result<(), cairo::Error> {
     let (_, width, height) = class_images.dim();
     let (Some(width), Some(height)) = (NonZeroUsize::new(width), NonZeroUsize::new(height)) else {
         warn!("Image has zero width or height, skipping");
-        return;
+        return Ok(());
     };
     let dots_per_mm = dots_per_inch / Length::new::<inch>(1.).get::<millimeter>();
     let mut matrix = Matrix::identity();
@@ -95,7 +95,7 @@ pub fn render_stipple_based(
                     );
                 }
                 ctx.set_matrix(Matrix::identity());
-                ctx.fill().expect("cairo fill failed");
+                ctx.fill()?;
             }
             Style::Voronoi => {
                 debug!("Draw to svg");
@@ -115,7 +115,7 @@ pub fn render_stipple_based(
                         }
                         ctx.close_path();
                         ctx.set_matrix(Matrix::identity());
-                        ctx.stroke().expect("cairo stroke failed");
+                        ctx.stroke()?;
                     }
                 }
             }
@@ -130,7 +130,7 @@ pub fn render_stipple_based(
                     ctx.line_to(next[0] as f64, next[1] as f64);
                 }
                 ctx.set_matrix(Matrix::identity());
-                ctx.stroke().expect("cairo stroke failed");
+                ctx.stroke()?;
             }
             Style::Triangulation | Style::Mst => {
                 let mut delaunay = IntDelaunayTriangulation::with_tree_locate();
@@ -148,7 +148,7 @@ pub fn render_stipple_based(
                         ctx.line_to(to[0] as f64, to[1] as f64);
                     }
                     ctx.set_matrix(Matrix::identity());
-                    ctx.stroke().expect("cairo stroke failed");
+                    ctx.stroke()?;
                 } else {
                     let tree = mst::compute_mst(&delaunay);
                     debug!("Draw to svg");
@@ -158,12 +158,13 @@ pub fn render_stipple_based(
                         ctx.line_to(edge[1][0] as f64, edge[1][1] as f64);
                     }
                     ctx.set_matrix(Matrix::identity());
-                    ctx.stroke().expect("cairo stroke failed");
+                    ctx.stroke()?;
                 }
             }
             Style::EdgesPlusHatching => unreachable!(),
         }
     }
+    Ok(())
 }
 
 /// Run Weighted Multi-Class Linde-Buzo-Gray Stippling and returns the per class stipples
