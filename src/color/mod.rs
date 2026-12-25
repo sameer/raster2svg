@@ -78,7 +78,9 @@ impl ColorModel {
                 let h1_prime = (b1.atan2(a1_prime).to_degrees() + 360.) % 360.;
                 let h2_prime = (b2.atan2(a2_prime).to_degrees() + 360.) % 360.;
                 let raw_δ_hprime = (h1_prime - h2_prime).abs();
-                let δ_hprime_precursor = if raw_δ_hprime <= 180. {
+                let δ_hprime_precursor = if c1_prime * c2_prime == 0. {
+                    0.
+                } else if raw_δ_hprime <= 180. {
                     h2_prime - h1_prime
                 } else if h2_prime <= h1_prime {
                     h2_prime - h1_prime + 360.
@@ -88,7 +90,9 @@ impl ColorModel {
                 let δ_hprime = 2.0
                     * (c1_prime * c2_prime).sqrt()
                     * (δ_hprime_precursor / 2.).to_radians().sin();
-                let hmid_prime = if raw_δ_hprime <= 180. {
+                let hmid_prime = if c1_prime * c2_prime == 0. {
+                    h1_prime + h2_prime
+                } else if raw_δ_hprime <= 180. {
                     f64::midpoint(h1_prime, h2_prime)
                 } else if h1_prime + h2_prime < 360. {
                     (h1_prime + h2_prime + 360.) / 2.
