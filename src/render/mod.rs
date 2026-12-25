@@ -15,7 +15,6 @@ use crate::{
     Style,
     color::Color,
     graph::{mst, tsp},
-    kbn_summation,
     voronoi::{
         AnnotatedSite, CellProperties, calculate_centroid, calculate_density,
         colors_to_assignments, jump_flooding_voronoi,
@@ -193,6 +192,7 @@ fn run_mlbg_stippling(
     };
     let dimensions = [width_nz, height_nz];
     let upper_bound = point((width - 1) as f64, (height - 1) as f64);
+    let global_density_image = (classes > 1).then(|| class_images.sum_axis(Axis(0)));
     let mut rng = rng();
     let mut class_to_sites = (0..classes)
         .map(|_| {
@@ -208,9 +208,9 @@ fn run_mlbg_stippling(
         let remove_threshold = 1. - current_hysteresis / 2.;
         let split_threshold = 1. + current_hysteresis / 2.;
 
-        debug!("Computing global cell centroids of all sites");
-
-        let class_to_site_to_global_centroids = {
+        let class_to_site_to_global_centroids = if let Some(global_density) = &global_density_image
+        {
+            debug!("Computing global cell centroids of all sites");
             let mut acc = class_to_sites
                 .iter()
                 .map(|voronoi_sites| vec![None; voronoi_sites.len()])
@@ -232,31 +232,16 @@ fn run_mlbg_stippling(
             let global_colored_pixels = jump_flooding_voronoi(&global_sites, dimensions);
             let global_sites_to_points =
                 colors_to_assignments(&global_sites, global_colored_pixels.view());
-            global_sites_to_points
-                .into_iter()
-                .zip(global_sites.iter())
-                .for_each(|(points, annotated_site)| {
-                    // Calculate the centroid of the points in each class and average it
-                    let (num_centroids, summed_centroid) = (0..classes)
-                        .filter_map(|k| {
-                            let class_image = class_images.slice(s![k, .., ..]);
-                            calculate_centroid(class_image, &points)
-                        })
-                        .fold(
-                            (0, ZERO),
-                            |(num_centroids, summed_centroid), class_centroid| {
-                                (
-                                    num_centroids + 1,
-                                    summed_centroid + class_centroid.to_vector(),
-                                )
-                            },
-                        );
-                    if num_centroids > 0 {
-                        acc[annotated_site.annotation.0][annotated_site.annotation.1] =
-                            Some(summed_centroid / num_centroids as f64);
-                    }
-                });
+            for (points, annotated_site) in global_sites_to_points.into_iter().zip(&global_sites) {
+                acc[annotated_site.annotation.0][annotated_site.annotation.1] =
+                    calculate_centroid(global_density.view(), &points);
+            }
             acc
+        } else {
+            class_to_sites
+                .iter()
+                .map(|voronoi_sites| vec![None; voronoi_sites.len()])
+                .collect()
         };
 
         let changed = Once::new();
@@ -296,16 +281,20 @@ fn run_mlbg_stippling(
                                 changed.call_once(|| {});
                                 return vec![];
                             }
-                            let should_use_global = global_centroid.is_some() && {
-                                kbn_summation! {
-                                    for class_image in (0..classes).map(|k| class_images.slice(s![k, .., ..])) => {
-                                        sum_class_densities += calculate_density(class_image, points);
-                                    }
-                                }
-                                let average_density = cell_properties.moments.m00 / points.len() as f64;
-                                let should_use_class = rng.random_bool((sum_class_densities - average_density).clamp(0., 1.));
-                                !should_use_class
-                            };
+                            // Schulz et al. (2021) Section 3.2: P = clamp(D - d_l, 0, 1) is the
+                            // probability of moving toward the within-class centroid C_l (so sparse
+                            // layers keep within-class blue noise while dense layers move toward
+                            // the cross-class centroid C_G to avoid overlapping them).
+                            let should_use_global = global_centroid.is_some()
+                                && global_density_image.as_ref().is_some_and(|global_density| {
+                                    let sum_class_densities =
+                                        calculate_density(global_density.view(), points);
+                                    let average_density =
+                                        cell_properties.moments.m00 / points.len() as f64;
+                                    let within_class_prob =
+                                        (sum_class_densities - average_density).clamp(0., 1.);
+                                    !rng.random_bool(within_class_prob)
+                                });
                             let centroid = if should_use_global { global_centroid.unwrap() } else {cell_properties.centroid.unwrap()};
                             let scaled_density = moments.m00 / super_sample.pow(2) as f64;
                             let stipple_area = implement_area;
