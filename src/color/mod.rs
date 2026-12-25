@@ -124,9 +124,21 @@ impl ColorModel {
                     + rt * δ_cprime / (kc * sc) * δ_hprime / (kh * sh))
                     .sqrt()
             }
-            ColorModel::Rgb => todo!(),
+            ColorModel::Rgb => {
+                let [x1, y1, z1] = hsl_to_bicone(reference);
+                let [x2, y2, z2] = hsl_to_bicone(actual);
+                ((x2 - x1).powi(2) + (y2 - y1).powi(2) + (z2 - z1).powi(2)).sqrt()
+            }
         }
     }
+}
+
+/// Converts HSL `[h (rad), s, l]` to Cartesian coordinates on the HSL bicone
+/// (continuous at black `l = 0` and white `l = 1`).
+fn hsl_to_bicone([h, s, l]: [f64; 3]) -> [f64; 3] {
+    let radius = s * l.min(1. - l);
+    let (sin_h, cos_h) = h.sin_cos();
+    [radius * cos_h, radius * sin_h, l]
 }
 
 #[derive(Clone, Copy, Debug)]

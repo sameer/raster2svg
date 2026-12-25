@@ -6,6 +6,7 @@ use super::{
     Color,
     transform::{
         D50_WHITE_XYZ, cielab_to_ciehcl_single, ciexyz_to_cielab_single, srgb_to_ciexyz_single,
+        srgb_to_linear_rgb_single,
     },
 };
 use crate::{
@@ -17,15 +18,19 @@ impl ColorModel {
     pub fn approximate(self, image: ArrayView2<[f64; 3]>, palette: &[Color]) -> Array3<f64> {
         let (width, height) = image.dim();
 
-        let image_in_cylindrical_color_model = {
-            let image_in_color_model = self.convert(image);
-            self.cylindrical(image_in_color_model.view())
+        let white = match self {
+            ColorModel::Cielab => Vector3D::from(D50_WHITE_XYZ),
+            ColorModel::Rgb => Vector3D::from([1.; 3]),
         };
-
-        let white_xyz = Vector3D::from(D50_WHITE_XYZ);
-        let implement_xyz_deltas = palette
+        let implement_deltas = palette
             .iter()
-            .map(|c| Vector3D::from(srgb_to_ciexyz_single(*c.as_ref())) - white_xyz)
+            .map(|c| {
+                let linear = match self {
+                    ColorModel::Cielab => srgb_to_ciexyz_single(*c.as_ref()),
+                    ColorModel::Rgb => srgb_to_linear_rgb_single(*c.as_ref()),
+                };
+                Vector3D::from(linear) - white
+            })
             .collect::<Vec<_>>();
 
         let mut image_in_implements = Array3::<f64>::zeros((palette.len(), width, height));
@@ -33,11 +38,17 @@ impl ColorModel {
         for y in 0..height {
             debug!(y);
             for x in 0..width {
-                let desired = image_in_cylindrical_color_model[[x, y]];
+                let pixel = image[[x, y]];
+                let desired = match self {
+                    ColorModel::Cielab => cielab_to_ciehcl_single(ciexyz_to_cielab_single(
+                        srgb_to_ciexyz_single(pixel),
+                    )),
+                    ColorModel::Rgb => srgb_to_linear_rgb_single(pixel),
+                };
 
                 let solver = FrankWolfe {
-                    function: self.objective_function(desired, &implement_xyz_deltas),
-                    dimensions: implement_xyz_deltas.len(),
+                    function: self.objective_function(desired, &implement_deltas),
+                    dimensions: implement_deltas.len(),
                     max_iterations: DEFAULT_MAX_ITERATIONS,
                     tolerance: DEFAULT_TOLERANCE,
                     step: DEFAULT_STEP,
@@ -54,29 +65,46 @@ impl ColorModel {
         image_in_implements
     }
 
-    /// Evaluates CIEDE2000 error between `desired` (CIEHCL) and the linear CIEXYZ halftone mix
-    /// `W + sum(weights[i] * implement_xyz_deltas[i])` on white paper, for simplex weights
+    /// Evaluates color error between `desired` and the linear halftone mix
+    /// `W + sum(weights[i] * implement_deltas[i])` on white paper, for simplex weights
     /// (`weights[i] >= 0, sum(weights) <= 1`).
+    ///
+    /// - `ColorModel::Cielab`: mixes in linear CIEXYZ (from `D50_WHITE_XYZ`), scores in CIEDE2000
+    ///   against `desired` in CIEHCL.
+    /// - `ColorModel::Rgb`: mixes in linear RGB (from `[1, 1, 1]`), scores via Euclidean distance
+    ///   against `desired` in linear RGB.
     pub fn objective_function(
         self,
         desired: [f64; 3],
-        implement_xyz_deltas: &'_ [Vector3D<f64>],
+        implement_deltas: &'_ [Vector3D<f64>],
     ) -> impl Fn(ArrayView1<f64>) -> f64 + '_ {
+        let white = match self {
+            ColorModel::Cielab => D50_WHITE_XYZ,
+            ColorModel::Rgb => [1.; 3],
+        };
         move |weights| {
             kbn_summation! {
-                for i in 0..implement_xyz_deltas.len() => {
-                    dx += implement_xyz_deltas[i].x * weights[i];
-                    dy += implement_xyz_deltas[i].y * weights[i];
-                    dz += implement_xyz_deltas[i].z * weights[i];
+                for i in 0..implement_deltas.len() => {
+                    dx += implement_deltas[i].x * weights[i];
+                    dy += implement_deltas[i].y * weights[i];
+                    dz += implement_deltas[i].z * weights[i];
                 }
             }
-            let actual_xyz = [
-                (D50_WHITE_XYZ[0] + dx).max(0.),
-                (D50_WHITE_XYZ[1] + dy).max(0.),
-                (D50_WHITE_XYZ[2] + dz).max(0.),
+            let actual_linear = [
+                (white[0] + dx).max(0.),
+                (white[1] + dy).max(0.),
+                (white[2] + dz).max(0.),
             ];
-            let actual = cielab_to_ciehcl_single(ciexyz_to_cielab_single(actual_xyz));
-            ColorModel::Cielab.cylindrical_diff(desired, actual)
+            match self {
+                ColorModel::Cielab => {
+                    let actual = cielab_to_ciehcl_single(ciexyz_to_cielab_single(actual_linear));
+                    ColorModel::Cielab.cylindrical_diff(desired, actual)
+                }
+                ColorModel::Rgb => ((actual_linear[0] - desired[0]).powi(2)
+                    + (actual_linear[1] - desired[1]).powi(2)
+                    + (actual_linear[2] - desired[2]).powi(2))
+                .sqrt(),
+            }
         }
     }
 }

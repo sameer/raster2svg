@@ -16,8 +16,16 @@ pub trait Dither {
             .iter()
             .enumerate()
             .min_by(|(_, a), (_, b)| {
-                let dist_a: f64 = color.iter().zip(a.iter()).map(|(c, p)| (c - p).powi(2)).sum();
-                let dist_b: f64 = color.iter().zip(b.iter()).map(|(c, p)| (c - p).powi(2)).sum();
+                let dist_a: f64 = color
+                    .iter()
+                    .zip(a.iter())
+                    .map(|(c, p)| (c - p).powi(2))
+                    .sum();
+                let dist_b: f64 = color
+                    .iter()
+                    .zip(b.iter())
+                    .map(|(c, p)| (c - p).powi(2))
+                    .sum();
                 dist_a.total_cmp(&dist_b)
             })
             .map(|(i, _)| i)
@@ -41,11 +49,10 @@ impl Dither for FloydSteinberg {
         for y in 0..height {
             for x in 0..width {
                 let old = compensated_image[[x, y]];
-                let new = self
-                    .find_closest_palette_color(palette, old)
-                    .unwrap_or(0);
+                let new = self.find_closest_palette_color(palette, old).unwrap_or(0);
                 dithered[[x, y]] = new;
-                let quantization_error = std::array::from_fn::<f64, N, _>(|c| old[c] - palette[new][c]);
+                let quantization_error =
+                    std::array::from_fn::<f64, N, _>(|c| old[c] - palette[new][c]);
                 for ([i, j], error_fraction) in [
                     ([1, 0], 7. / 16.),
                     ([-1isize, 1], 3. / 16.),

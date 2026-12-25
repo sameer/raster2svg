@@ -70,6 +70,11 @@ const CHROMATIC_ADAPTATION_TRANSFORM: [[f64; 3]; 3] = [
 /// D50 standard illuminant white point in CIEXYZ.
 pub const D50_WHITE_XYZ: [f64; 3] = [0.96429568, 1., 0.8251046];
 
+/// sRGB to linear RGB (single pixel).
+pub fn srgb_to_linear_rgb_single(srgb: [f64; 3]) -> [f64; 3] {
+    srgb.map(gamma_expand_rgb)
+}
+
 /// sRGB under D65 illuminant to CIEXYZ under D50 illuminant (single pixel).
 pub fn srgb_to_ciexyz_single(srgb: [f64; 3]) -> [f64; 3] {
     const SRGB_TO_CIEXYZ: [[f64; 3]; 3] = [
