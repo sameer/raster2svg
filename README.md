@@ -10,7 +10,10 @@ Convert raster graphics into stylistic art renderings. The output of this progra
 Using *4.2.07 Peppers* from the [SIPI image database](http://sipi.usc.edu/database/database.php?volume=misc&image=13#top):
 
 ```
-cargo run --release  -- peppers.tiff -o peppers.svg --style tsp
+cargo run --release -- peppers.tiff -o peppers.svg --style tsp \
+  --implement '{"Pen":{"diameter":0.001,"color":"#ff0000"}}' \
+  --implement '{"Pen":{"diameter":0.001,"color":"#00ff00"}}' \
+  --implement '{"Pen":{"diameter":0.001,"color":"#000000"}}'
 ```
 
 ![Peppers comparison](peppers_demo.png)
@@ -18,20 +21,20 @@ cargo run --release  -- peppers.tiff -o peppers.svg --style tsp
 ## Pipeline
 
 1. Image preprocessing
-    * Derive key (black) using D50 illumination lightness (D65 sRGB to D50 CIELAB)
-    * Derive colors by vector projection onto CIELAB or HSL hue + chroma
-    * Square pixel values
-1. Do Linde-Buzo-Gray stippling
+    * Convert pixels to pen weights using Away-Step Frank-Wolfe in D50 CIEXYZ or linear RGB, or Floyd-Steinberg dithering
+    * Linearize pixel values for line drawings
+1. Do Multi-Class Linde-Buzo-Gray stippling
     * Find Voronoi tesselation with Jump flooding algorithm (JFA)
     * Split stippling points along the cell's second-order moments when they cover too much capacity
     * Remove stippling points when they do not cover enough capacity
     * Calculate cell centroids and move points to them
     * Repeat until no splits/removes occur
-1. Get Delaunay triangulation using [spade](https://github.com/Stoeoef/spade)
-1. Find Euclidean MST with Prim's algorithm using edges from the Delaunay triangulation
-1. Approximate an open-loop TSP path through the points
-    * MST to TSP
-    * Local Improvement with 4 operators: relocate, disentangle, 2-opt, and link swap
+1. Generate paths for the chosen style
+    * Stipple: draw circles at each point
+    * Voronoi: find the convex hull of each Voronoi cell
+    * Triangulation: get Delaunay triangulation using [spade](https://github.com/Stoeoef/spade)
+    * MST: find Euclidean MST with Prim's algorithm using edges from the Delaunay triangulation
+    * TSP: approximate an open-loop TSP path using greedy nearest-neighbor, don't-look-bits local search, and R-tree crossing removal
 1. Draw to SVG
 
 
