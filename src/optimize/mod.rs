@@ -1,5 +1,6 @@
 pub mod adc_direct;
 pub mod direct;
+pub mod frank_wolfe;
 
 /// Controls how the sufficient-improvement parameter `epsilon` is scaled.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

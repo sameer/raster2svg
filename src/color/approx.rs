@@ -1,5 +1,5 @@
 use lyon_geom::euclid::default::Vector3D;
-use ndarray::{Array, Array3, ArrayView1, ArrayView3, s};
+use ndarray::{Array3, ArrayView1, ArrayView3, s};
 use tracing::debug;
 
 use super::{
@@ -10,10 +10,7 @@ use super::{
 };
 use crate::{
     ColorModel, kbn_summation,
-    optimize::{
-        EpsilonScaling,
-        adc_direct::{AdcDirect, DEFAULT_EPSILON},
-    },
+    optimize::frank_wolfe::{DEFAULT_MAX_ITERATIONS, DEFAULT_STEP, DEFAULT_TOLERANCE, FrankWolfe},
 };
 
 impl ColorModel {
@@ -42,23 +39,19 @@ impl ColorModel {
                     .try_into()
                     .expect("image slice is a pixel");
 
-                let direct = AdcDirect {
+                let solver = FrankWolfe {
                     function: self.objective_function(desired, &implement_xyz_deltas),
-                    bounds: Array::from_elem(implement_xyz_deltas.len(), [0., 1.]),
-                    // max_evaluations: None,
-                    // max_iterations: Some(100),
-                    max_evaluations: Some(10_000),
-                    max_iterations: None,
-                    epsilon: DEFAULT_EPSILON,
-                    epsilon_scaling: EpsilonScaling::Median,
-                    reduce_global_drag: true,
+                    dimensions: implement_xyz_deltas.len(),
+                    max_iterations: DEFAULT_MAX_ITERATIONS,
+                    tolerance: DEFAULT_TOLERANCE,
+                    step: DEFAULT_STEP,
                 };
 
-                let (best, _best_cost) = direct.run();
+                let (weights, _best_cost) = solver.run();
 
                 image_in_implements
                     .slice_mut(s![.., x, y])
-                    .assign(&best.view());
+                    .assign(&weights.view());
             }
         }
 
@@ -66,18 +59,19 @@ impl ColorModel {
     }
 
     /// Evaluates CIEDE2000 error between `desired` (CIEHCL) and the linear CIEXYZ halftone mix
-    /// `W + sum(param[i] * implement_xyz_deltas[i])` on white paper.
+    /// `W + sum(weights[i] * implement_xyz_deltas[i])` on white paper, for simplex weights
+    /// (`weights[i] >= 0, sum(weights) <= 1`).
     pub fn objective_function(
         self,
         desired: [f64; 3],
         implement_xyz_deltas: &'_ [Vector3D<f64>],
     ) -> impl Fn(ArrayView1<f64>) -> f64 + '_ {
-        move |param| {
+        move |weights| {
             kbn_summation! {
                 for i in 0..implement_xyz_deltas.len() => {
-                    dx += implement_xyz_deltas[i].x * param[i];
-                    dy += implement_xyz_deltas[i].y * param[i];
-                    dz += implement_xyz_deltas[i].z * param[i];
+                    dx += implement_xyz_deltas[i].x * weights[i];
+                    dy += implement_xyz_deltas[i].y * weights[i];
+                    dz += implement_xyz_deltas[i].z * weights[i];
                 }
             }
             let actual_xyz = [
@@ -96,18 +90,18 @@ mod tests {
     use std::str::FromStr;
 
     use lyon_geom::euclid::default::Vector3D;
-    use ndarray::Array;
 
     use crate::{
         ColorModel,
         color::{
             Color,
-            transform::{D50_WHITE_XYZ, srgb_to_ciexyz_single},
+            transform::{
+                D50_WHITE_XYZ, cielab_to_ciehcl_single, ciexyz_to_cielab_single,
+                srgb_to_ciexyz_single,
+            },
         },
-        optimize::{
-            EpsilonScaling,
-            adc_direct::{AdcDirect, DEFAULT_EPSILON},
-            direct::{Direct, SizeMetric},
+        optimize::frank_wolfe::{
+            DEFAULT_MAX_ITERATIONS, DEFAULT_STEP, DEFAULT_TOLERANCE, FrankWolfe,
         },
     };
 
@@ -126,43 +120,41 @@ mod tests {
     }
 
     #[test]
-    fn test_color_approx_direct() {
+    fn test_color_approx_frank_wolfe() {
         let implements = test_palette_deltas();
         let model = ColorModel::Cielab;
-        // hue, chroma, lightness (warm off-white)
-        let desired = [1.4826900028611403, 5.177699004088122, 99.72272732177117];
-        let direct = Direct {
-            function: model.objective_function(desired, &implements),
-            bounds: Array::from_elem(implements.len(), [0., 1.]),
-            max_evaluations: Some(40_000),
-            max_iterations: None,
-            adapt_epsilon: false,
-            epsilon_scaling: EpsilonScaling::default(),
-            reduce_global_drag: false,
-            size_metric: SizeMetric::L1,
-        };
-        let (res, cost) = direct.run();
-        dbg!(cost, &res);
-        assert!(cost <= 3.0, "ciede2000 less than 3");
-    }
 
-    #[test]
-    fn test_color_approx_adc_direct() {
-        let implements = test_palette_deltas();
-        let model = ColorModel::Cielab;
-        // hue, chroma, lightness (warm off-white)
-        let desired = [1.4826900028611403, 5.177699004088122, 99.72272732177117];
-        let direct = AdcDirect {
-            function: model.objective_function(desired, &implements),
-            bounds: Array::from_elem(implements.len(), [0., 1.]),
-            max_evaluations: Some(10_000),
-            max_iterations: None,
-            epsilon: DEFAULT_EPSILON,
-            epsilon_scaling: EpsilonScaling::default(),
-            reduce_global_drag: false,
-        };
-        let (res, cost) = direct.run();
-        dbg!(cost, &res);
-        assert!(cost <= 4.0, "ciede2000 less than 4");
+        // Pure red pen (#c72537, index 9) and 50% red + 50% white
+        let red_xyz = srgb_to_ciexyz_single(*Color::from_str("#c72537").ok().unwrap().as_ref());
+        let pure_red = cielab_to_ciehcl_single(ciexyz_to_cielab_single(red_xyz));
+        let half_red = cielab_to_ciehcl_single(ciexyz_to_cielab_single([
+            0.5 * D50_WHITE_XYZ[0] + 0.5 * red_xyz[0],
+            0.5 * D50_WHITE_XYZ[1] + 0.5 * red_xyz[1],
+            0.5 * D50_WHITE_XYZ[2] + 0.5 * red_xyz[2],
+        ]));
+
+        let (w_pure, cost_pure) = FrankWolfe {
+            function: model.objective_function(pure_red, &implements),
+            dimensions: implements.len(),
+            max_iterations: DEFAULT_MAX_ITERATIONS,
+            tolerance: DEFAULT_TOLERANCE,
+            step: DEFAULT_STEP,
+        }
+        .run();
+        dbg!(cost_pure, &w_pure);
+        assert!(cost_pure < 1e-6);
+        assert!((w_pure[9] - 1.).abs() < 1e-6);
+
+        let (w_half, cost_half) = FrankWolfe {
+            function: model.objective_function(half_red, &implements),
+            dimensions: implements.len(),
+            max_iterations: DEFAULT_MAX_ITERATIONS,
+            tolerance: DEFAULT_TOLERANCE,
+            step: DEFAULT_STEP,
+        }
+        .run();
+        dbg!(cost_half, &w_half);
+        assert!(cost_half < 1e-4);
+        assert!((w_half[9] - 0.5).abs() < 1e-4);
     }
 }
