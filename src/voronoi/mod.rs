@@ -532,6 +532,7 @@ fn to_svg<T: PrimInt + Debug>(
     edge_intersections_with_phi_line: &[Point<f64>],
 ) {
     use std::{fmt::Write, io::Write as IoWrite};
+
     use tracing::info;
     let mut path = String::new();
     if let Some([x, y]) = hull.first() {
