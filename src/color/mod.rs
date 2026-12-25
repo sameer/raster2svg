@@ -9,7 +9,7 @@ use crate::ColorModel;
 mod approx;
 
 /// Color space transformations.
-mod transform;
+pub mod transform;
 
 impl ColorModel {
     pub fn convert(&self, rgb: ArrayView3<f64>) -> Array3<f64> {

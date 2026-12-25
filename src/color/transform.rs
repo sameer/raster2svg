@@ -75,33 +75,46 @@ const CHROMATIC_ADAPTATION_TRANSFORM: [[f64; 3]; 3] = [
     [-0.00116488, -0.00342053, 0.76178908],
 ];
 
-/// sRGB under D65 illuminant to CIEXYZ under D50 illuminant
-///
-/// <https://en.wikipedia.org/wiki/SRGB#The_reverse_transformation_(sRGB_to_CIE_XYZ)>
-pub fn srgb_to_ciexyz(srgb: ArrayView3<f64>) -> Array3<f64> {
-    let mut ciexyz = Array3::<f64>::zeros(srgb.raw_dim());
+/// D50 standard illuminant white point in CIEXYZ.
+pub const D50_WHITE_XYZ: [f64; 3] = [0.96429568, 1., 0.8251046];
 
+/// sRGB under D65 illuminant to CIEXYZ under D50 illuminant (single pixel).
+pub fn srgb_to_ciexyz_single(srgb: [f64; 3]) -> [f64; 3] {
     const SRGB_TO_CIEXYZ: [[f64; 3]; 3] = [
         [0.4124, 0.3576, 0.1805],
         [0.2126, 0.7152, 0.0722],
         [0.0193, 0.1192, 0.9505],
     ];
 
+    let mut d65 = [0.; 3];
+    for (k, &channel) in srgb.iter().enumerate() {
+        let gamma_expanded = gamma_expand_rgb(channel);
+        for (l, d65_l) in d65.iter_mut().enumerate() {
+            *d65_l += SRGB_TO_CIEXYZ[l][k] * gamma_expanded;
+        }
+    }
+
+    let mut d50 = [0.; 3];
+    for (k, d50_k) in d50.iter_mut().enumerate() {
+        for (l, &d65_l) in d65.iter().enumerate() {
+            *d50_k += CHROMATIC_ADAPTATION_TRANSFORM[k][l] * d65_l;
+        }
+        *d50_k = d50_k.clamp(0., 1.);
+    }
+    d50
+}
+
+/// sRGB under D65 illuminant to CIEXYZ under D50 illuminant
+///
+/// <https://en.wikipedia.org/wiki/SRGB#The_reverse_transformation_(sRGB_to_CIE_XYZ)>
+pub fn srgb_to_ciexyz(srgb: ArrayView3<f64>) -> Array3<f64> {
+    let mut ciexyz = Array3::<f64>::zeros(srgb.raw_dim());
+
     for i in 0..ciexyz.raw_dim()[1] {
         for j in 0..ciexyz.raw_dim()[2] {
-            let mut ciexyz_under_d65 = [0.; 3];
+            let d50 = srgb_to_ciexyz_single([srgb[[0, i, j]], srgb[[1, i, j]], srgb[[2, i, j]]]);
             for k in 0..3 {
-                let gamma_expanded = gamma_expand_rgb(srgb[[k, i, j]]);
-                for (l, ciexyz_under_d65_l) in ciexyz_under_d65.iter_mut().enumerate() {
-                    *ciexyz_under_d65_l += SRGB_TO_CIEXYZ[l][k] * gamma_expanded;
-                }
-            }
-            for k in 0..3 {
-                for (l, ciexyz_under_d65_l) in IntoIterator::into_iter(ciexyz_under_d65).enumerate()
-                {
-                    ciexyz[[k, i, j]] += CHROMATIC_ADAPTATION_TRANSFORM[k][l] * ciexyz_under_d65_l;
-                }
-                ciexyz[[k, i, j]] = ciexyz[[k, i, j]].clamp(0., 1.);
+                ciexyz[[k, i, j]] = d50[k];
             }
         }
     }
@@ -109,40 +122,39 @@ pub fn srgb_to_ciexyz(srgb: ArrayView3<f64>) -> Array3<f64> {
     ciexyz
 }
 
+/// CIEXYZ to CIELAB, both under D50 illuminant (single pixel).
+pub fn ciexyz_to_cielab_single([x, y, z]: [f64; 3]) -> [f64; 3] {
+    let [x_n, y_n, z_n] = D50_WHITE_XYZ;
+    let fx = cielab_f(x / x_n);
+    let fy = cielab_f(y / y_n);
+    let fz = cielab_f(z / z_n);
+    [
+        (116. * fy - 16.).clamp(0., 100.),
+        500. * (fx - fy),
+        200. * (fy - fz),
+    ]
+}
+
 /// CIEXYZ to CIELAB, both under D50 illuminant
 ///
 /// <https://en.wikipedia.org/wiki/CIELAB_color_space#From_CIEXYZ_to_CIELAB>
 pub fn ciexyz_to_cielab(ciexyz: ArrayView3<f64>) -> Array3<f64> {
-    // Can't find my source for these, but one derivation is on https://www.mathworks.com/help/images/ref/whitepoint.html
-    const X_N: f64 = 0.96429568;
-    const Y_N: f64 = 1.;
-    const Z_N: f64 = 0.8251046;
     let mut cielab = Array3::<f64>::zeros(ciexyz.raw_dim());
+    for i in 0..ciexyz.raw_dim()[1] {
+        for j in 0..ciexyz.raw_dim()[2] {
+            let lab =
+                ciexyz_to_cielab_single([ciexyz[[0, i, j]], ciexyz[[1, i, j]], ciexyz[[2, i, j]]]);
+            for k in 0..3 {
+                cielab[[k, i, j]] = lab[k];
+            }
+        }
+    }
     cielab
-        .slice_mut(s![0, .., ..])
-        .assign(&ciexyz.map_axis(Axis(0), |xyz| {
-            let y = xyz[1];
-            let l = 116. * cielab_f(y / Y_N) - 16.;
-            l.clamp(0., 100.)
-        }));
+}
 
-    cielab
-        .slice_mut(s![1, .., ..])
-        .assign(&ciexyz.map_axis(Axis(0), |xyz| {
-            let x = xyz[0];
-            let y = xyz[1];
-            500. * (cielab_f(x / X_N) - cielab_f(y / Y_N))
-        }));
-
-    cielab
-        .slice_mut(s![2, .., ..])
-        .assign(&ciexyz.map_axis(Axis(0), |xyz| {
-            let y = xyz[1];
-            let z = xyz[2];
-            200. * (cielab_f(y / Y_N) - cielab_f(z / Z_N))
-        }));
-
-    cielab
+/// CIELAB to its cylindrical equivalent CIEHCL (single pixel).
+pub fn cielab_to_ciehcl_single([l, a, b]: [f64; 3]) -> [f64; 3] {
+    [b.atan2(a), (a.powi(2) + b.powi(2)).sqrt(), l]
 }
 
 /// CIELAB to its cylindrical equivalent CIEHCL
@@ -151,22 +163,15 @@ pub fn ciexyz_to_cielab(ciexyz: ArrayView3<f64>) -> Array3<f64> {
 /// align with HSL
 pub fn cielab_to_ciehcl(cielab: ArrayView3<f64>) -> Array3<f64> {
     let mut ciehcl = Array3::<f64>::zeros(cielab.raw_dim());
-
-    // L remains the same
-    ciehcl
-        .slice_mut(s![2, .., ..])
-        .assign(&cielab.slice(s![0, .., ..]));
-
-    // Euclidean distance from origin to define chromaticity
-    ciehcl
-        .slice_mut(s![1, .., ..])
-        .assign(&cielab.map_axis(Axis(0), |lab| (lab[1].powi(2) + lab[2].powi(2)).sqrt()));
-
-    // Hue angle
-    ciehcl
-        .slice_mut(s![0, .., ..])
-        .assign(&cielab.map_axis(Axis(0), |lab| lab[2].atan2(lab[1])));
-
+    for i in 0..cielab.raw_dim()[1] {
+        for j in 0..cielab.raw_dim()[2] {
+            let hcl =
+                cielab_to_ciehcl_single([cielab[[0, i, j]], cielab[[1, i, j]], cielab[[2, i, j]]]);
+            for k in 0..3 {
+                ciehcl[[k, i, j]] = hcl[k];
+            }
+        }
+    }
     ciehcl
 }
 

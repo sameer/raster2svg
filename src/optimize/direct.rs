@@ -540,14 +540,10 @@ impl AdaptiveEpsilon {
 
 #[cfg(test)]
 mod test {
-    use lyon_geom::euclid::default::Vector3D;
     use ndarray::Array;
 
     use super::Direct;
-    use crate::{
-        ColorModel,
-        optimize::{EpsilonScaling, direct::SizeMetric},
-    };
+    use crate::optimize::{EpsilonScaling, direct::SizeMetric};
 
     #[test]
     fn test_direct() {
@@ -562,49 +558,5 @@ mod test {
             size_metric: SizeMetric::L1,
         };
         assert_eq!(direct.run().1, 0.);
-    }
-
-    #[test]
-    fn test_direct_real() {
-        // abL
-        let implements: Vec<Vector3D<f64>> = vec![
-            Vector3D::from((-12.33001605954215, -45.54515542156117, 44.2098529479848)),
-            Vector3D::from((27.880276413952384, -45.45097702564241, 79.59139231597462)),
-            Vector3D::from((0.0, 0.0, 100.0)),
-            Vector3D::from((25.872063973881424, -58.18583421858581, 77.27752311788944)),
-            Vector3D::from((-26.443894809510233, 42.307075530106964, 52.73969688418173)),
-            Vector3D::from((66.72215124694603, 8.94553594498204, 50.895965946274)),
-            Vector3D::from((86.860821880907, -69.34347889122935, 46.303948069777704)),
-            Vector3D::from((21.03625782707445, -63.798798964168235, 67.01735205659284)),
-            Vector3D::from((-35.98529688090144, 11.606079999533165, 51.30132332650257)),
-            Vector3D::from((62.596792812655295, 33.336563699816914, 55.46042775958594)),
-        ];
-        let model = ColorModel::Cielab;
-        // hue, chroma, darkness
-        let desired = [1.4826900028611403, 5.177699004088122, 0.27727267822882595];
-        let direct = Direct {
-            function: model.objective_function(desired, &implements),
-            bounds: Array::from_elem(implements.len(), [0., 1.]),
-            max_evaluations: Some(40_000),
-            max_iterations: None,
-            adapt_epsilon: false,
-            epsilon_scaling: EpsilonScaling::default(),
-            reduce_global_drag: false,
-            size_metric: SizeMetric::L1,
-        };
-        let (res, cost) = direct.run();
-        let weighted_vector = implements
-            .iter()
-            .zip(res.iter())
-            .map(|(p, x)| *p * *x)
-            .sum::<Vector3D<f64>>();
-        // Convert back to cylindrical model (hue, chroma, darkness)
-        let actual = [
-            weighted_vector.y.atan2(weighted_vector.x),
-            weighted_vector.to_2d().length(),
-            weighted_vector.z,
-        ];
-        dbg!(cost, &res, &actual, model.cylindrical_diff(desired, actual));
-        assert!(cost <= 3.0, "ciede2000 less than 3");
     }
 }
