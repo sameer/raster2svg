@@ -28,11 +28,11 @@ pub mod fdog;
 /// TODO: implement is assumed to be circular, can this support non-circular implements?
 pub fn render_stipple_based(
     class_images: ArrayView3<f64>,
-    implement_diameters: &[Length],
+    pens: &[(Length, Color)],
     dots_per_inch: f64,
-    colors: &[Color],
     super_sample: usize,
     style: Style,
+    max_tsp_edge_length: Option<Length>,
     ctx: &Context,
 ) -> Result<(), cairo::Error> {
     let (_, width, height) = class_images.dim();
@@ -46,17 +46,16 @@ pub fn render_stipple_based(
         1.0 / dots_per_mm / super_sample as f64,
         1.0 / dots_per_mm / super_sample as f64,
     );
-    let implement_diameters_in_pixels = implement_diameters
+    let implement_diameters_in_pixels = pens
         .iter()
-        .map(|d| d.get::<inch>() * dots_per_inch)
+        .map(|&(d, _)| d.get::<inch>() * dots_per_inch)
         .collect::<Vec<_>>();
     let class_to_sites =
         run_mlbg_stippling(class_images, &implement_diameters_in_pixels, super_sample);
 
-    for (((image, implement_diameter), color), mut voronoi_sites) in class_images
+    for ((image, &(implement_diameter, color)), mut voronoi_sites) in class_images
         .axis_iter(Axis(0))
-        .zip(implement_diameters.iter())
-        .zip(colors.iter())
+        .zip(pens.iter())
         .zip(class_to_sites)
     {
         // On the off chance 2 sites end up being the same...
@@ -121,13 +120,28 @@ pub fn render_stipple_based(
             }
             Style::Tsp => {
                 let tsp = tsp::approximate_tsp(&voronoi_sites);
+                let max_edge_len_sq_px = max_tsp_edge_length.map(|len| {
+                    let px = len.get::<millimeter>() * dots_per_mm * super_sample as f64;
+                    px * px
+                });
                 debug!("Draw to svg");
                 ctx.set_matrix(matrix);
                 if let Some(first) = tsp.first() {
                     ctx.move_to(first[0] as f64, first[1] as f64);
                 }
-                for next in tsp.iter().skip(1) {
-                    ctx.line_to(next[0] as f64, next[1] as f64);
+                for edge in tsp.windows(2) {
+                    if let [prev, next] = edge {
+                        let lift = max_edge_len_sq_px.is_some_and(|max_sq| {
+                            let dx = (next[0] - prev[0]) as f64;
+                            let dy = (next[1] - prev[1]) as f64;
+                            dx * dx + dy * dy > max_sq
+                        });
+                        if lift {
+                            ctx.move_to(next[0] as f64, next[1] as f64);
+                        } else {
+                            ctx.line_to(next[0] as f64, next[1] as f64);
+                        }
+                    }
                 }
                 ctx.set_matrix(Matrix::identity());
                 ctx.stroke()?;

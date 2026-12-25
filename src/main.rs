@@ -89,6 +89,11 @@ struct Opt {
     #[arg(long, default_value = "1")]
     super_sample: usize,
 
+    /// Maximum physical edge length in TSP mode before lifting the pen (e.g. "8 mm")
+    #[arg(long)]
+    #[serde(default)]
+    max_tsp_edge_length: Option<Length>,
+
     /// Output file path (overwrites old files), else writes to stdout
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -169,6 +174,7 @@ fn parse_opts() -> io::Result<Opt> {
         let mut config = serde_json::from_reader::<_, Opt>(File::open(&config)?)?;
         config.file = opt.file.or(config.file);
         config.out = opt.out.or(config.out);
+        config.max_tsp_edge_length = opt.max_tsp_edge_length.or(config.max_tsp_edge_length);
         config.implements.append(&mut opt.implements);
         Ok(config)
     } else {
@@ -294,31 +300,24 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) -> Result<(), cairo::Er
 
     match opt.style {
         Style::Stipple | Style::Tsp | Style::Mst | Style::Triangulation | Style::Voronoi => {
+            let pens = opt
+                .implements
+                .iter()
+                .map(|implement| {
+                    if let Implement::Pen { diameter, color } = implement {
+                        (*diameter, *color)
+                    } else {
+                        todo!()
+                    }
+                })
+                .collect::<Vec<_>>();
             render_stipple_based(
                 image_in_implements.view(),
-                &opt.implements
-                    .iter()
-                    .map(|implement| {
-                        if let Implement::Pen { diameter, .. } = implement {
-                            *diameter
-                        } else {
-                            todo!()
-                        }
-                    })
-                    .collect::<Vec<_>>(),
+                &pens,
                 opt.dots_per_inch,
-                &opt.implements
-                    .iter()
-                    .map(|implement| {
-                        if let Implement::Pen { color, .. } = implement {
-                            *color
-                        } else {
-                            todo!()
-                        }
-                    })
-                    .collect::<Vec<_>>(),
                 opt.super_sample,
                 opt.style,
+                opt.max_tsp_edge_length,
                 &ctx,
             )?;
         }
