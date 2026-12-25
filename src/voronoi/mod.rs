@@ -1,16 +1,9 @@
-use std::{
-    fmt::{Debug, Write},
-    hash::Hash,
-    io::Write as IoWrite,
-    iter::once,
-    num::NonZeroUsize,
-};
+use std::{fmt::Debug, hash::Hash, iter::once, num::NonZeroUsize};
 
 use lyon_geom::{Angle, Line, LineSegment, Point, Vector, euclid::Vector2D, point};
 use ndarray::{IxDyn, par_azip, prelude::*};
 use num_traits::{FromPrimitive, PrimInt, Signed};
 use rustc_hash::FxHashSet as HashSet;
-use tracing::info;
 
 use crate::{get_slice_info_for_offset, kbn_summation, math::abs_distance_squared};
 
@@ -401,6 +394,11 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
         cell_properties.phi_vector = Some(phi_vector);
 
         const HULL_EPSILON: f64 = 1e-8;
+        let radius = (points.len() as f64 / std::f64::consts::PI).sqrt();
+        let fallback_segment = LineSegment {
+            from: centroid + phi_vector * radius,
+            to: centroid - phi_vector * radius,
+        };
 
         if points.len() >= 3 {
             let hull = hull::convex_hull(points);
@@ -465,9 +463,7 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                             to: *right,
                         },
                         (false, false, other) => {
-                            edges_it.clone().for_each(|edge| {
-                                dbg!(edge.to_line().distance_to_point(&centroid));
-                            });
+                            #[cfg(debug_assertions)]
                             to_svg(&hull, centroid, phi_vector, other);
                             if other.len() >= 2 {
                                 LineSegment {
@@ -475,14 +471,15 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                                     to: other[1],
                                 }
                             } else {
-                                unreachable!()
+                                fallback_segment
                             }
                         }
-                        (true, false, other) => {
-                            to_svg(&hull, centroid, phi_vector, other);
-                            unreachable!()
+                        (true, false, _other) => {
+                            #[cfg(debug_assertions)]
+                            to_svg(&hull, centroid, phi_vector, _other);
+                            fallback_segment
                         }
-                        (false, true, other) | (true, true, other) => {
+                        (false, true, _other) | (true, true, _other) => {
                             // Centroid is at a vertex or on an edge.
                             // Try to expand the segment to maximal length.
                             let mut vertices_on_phi_line = vertex_it
@@ -493,8 +490,9 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                                 .sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
                             match vertices_on_phi_line.as_slice() {
                                 [] => {
-                                    to_svg(&hull, centroid, phi_vector, other);
-                                    unreachable!()
+                                    #[cfg(debug_assertions)]
+                                    to_svg(&hull, centroid, phi_vector, _other);
+                                    fallback_segment
                                 }
                                 [single] => LineSegment {
                                     from: *single,
@@ -509,26 +507,32 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                     },
                 );
                 cell_properties.hull = Some(hull);
+            } else if let [first, last] = hull.as_slice() {
+                cell_properties.phi_oriented_segment_through_centroid = Some(LineSegment {
+                    from: vertex_to_point(first),
+                    to: vertex_to_point(last),
+                });
+            } else {
+                cell_properties.phi_oriented_segment_through_centroid = Some(fallback_segment);
             }
         } else {
-            let radius = (points.len() as f64 / std::f64::consts::PI).sqrt();
-            cell_properties.phi_oriented_segment_through_centroid = Some(LineSegment {
-                from: centroid + phi_vector * radius,
-                to: centroid - phi_vector * radius,
-            });
+            cell_properties.phi_oriented_segment_through_centroid = Some(fallback_segment);
         }
 
         cell_properties
     }
 }
 
-/// Debugging function for visualizing [calculate_cell_properties]
+/// Debugging function for visualizing [`CellProperties::calculate`]
+#[cfg(debug_assertions)]
 fn to_svg<T: PrimInt + Debug>(
     hull: &[[T; 2]],
     centroid: Point<f64>,
     phi_vector: Vector<f64>,
     edge_intersections_with_phi_line: &[Point<f64>],
 ) {
+    use std::{fmt::Write, io::Write as IoWrite};
+    use tracing::info;
     let mut path = String::new();
     if let Some([x, y]) = hull.first() {
         write!(path, "M{x:?},{y:?} ").unwrap();
