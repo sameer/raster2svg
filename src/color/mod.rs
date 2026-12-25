@@ -1,8 +1,11 @@
 use std::{fmt, fmt::Display, num::ParseIntError, ops::Index, str::FromStr};
 
-use ndarray::{Array3, prelude::*};
+use ndarray::{Array2, ArrayView2};
 
-use self::transform::{cielab_to_ciehcl, ciexyz_to_cielab, srgb_to_ciexyz, srgb_to_hsl};
+use self::transform::{
+    cielab_to_ciehcl, cielab_to_ciehcl_single, ciexyz_to_cielab, ciexyz_to_cielab_single,
+    srgb_to_ciexyz, srgb_to_ciexyz_single, srgb_to_hsl, srgb_to_hsl_single,
+};
 use crate::ColorModel;
 
 /// Approximate an image with a fixed palette.
@@ -12,7 +15,7 @@ mod approx;
 pub mod transform;
 
 impl ColorModel {
-    pub fn convert(&self, rgb: ArrayView3<f64>) -> Array3<f64> {
+    pub fn convert(&self, rgb: ArrayView2<[f64; 3]>) -> Array2<[f64; 3]> {
         match self {
             ColorModel::Cielab => ciexyz_to_cielab(srgb_to_ciexyz(rgb).view()),
             ColorModel::Rgb => rgb.to_owned(),
@@ -20,14 +23,14 @@ impl ColorModel {
     }
 
     pub fn convert_single(&self, color: &Color) -> [f64; 3] {
-        let rgb = a_to_nd(color.as_ref());
-        nd_to_a::<3>(match self {
-            ColorModel::Cielab => ciexyz_to_cielab(srgb_to_ciexyz(rgb.view()).view()),
+        let rgb = *color.as_ref();
+        match self {
+            ColorModel::Cielab => ciexyz_to_cielab_single(srgb_to_ciexyz_single(rgb)),
             ColorModel::Rgb => rgb,
-        })
+        }
     }
 
-    pub fn cylindrical(&self, image: ArrayView3<f64>) -> Array3<f64> {
+    pub fn cylindrical(&self, image: ArrayView2<[f64; 3]>) -> Array2<[f64; 3]> {
         match self {
             ColorModel::Cielab => cielab_to_ciehcl(image),
             ColorModel::Rgb => srgb_to_hsl(image),
@@ -35,11 +38,10 @@ impl ColorModel {
     }
 
     pub fn cylindrical_single(&self, color: [f64; 3]) -> [f64; 3] {
-        let color = a_to_nd(&color);
-        nd_to_a(match self {
-            ColorModel::Cielab => cielab_to_ciehcl(color.view()),
-            ColorModel::Rgb => srgb_to_hsl(color.view()),
-        })
+        match self {
+            ColorModel::Cielab => cielab_to_ciehcl_single(color),
+            ColorModel::Rgb => srgb_to_hsl_single(color),
+        }
     }
 
     /// CIEDE2000 Perceptual color distance metric.
@@ -220,19 +222,4 @@ impl FromStr for Color {
             Err(ColorParseError::MissingPound)
         }
     }
-}
-
-/// Convert a 1D Rust array into its (N, 1, 1) [ndarray] equivalent.
-fn a_to_nd<const N: usize>(x: &[f64; N]) -> Array3<f64> {
-    Array3::<f64>::from_shape_vec((N, 1, 1), x.as_ref().to_vec()).unwrap()
-}
-
-/// Convert a (N, 1, 1) [ndarray] array into its Rust equivalent.
-fn nd_to_a<const N: usize>(a: Array3<f64>) -> [f64; N] {
-    let view = a.slice(s![.., 0, 0]);
-    let mut res = [0.; N];
-    for i in 0..N {
-        res[i] = view[i];
-    }
-    res
 }

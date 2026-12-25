@@ -1,53 +1,45 @@
-use ndarray::{Array3, prelude::*};
+use ndarray::{Array2, ArrayView2};
+
+/// sRGB to Hue, Saturation, Lightness (HSL) (single pixel).
+///
+/// Hue is in radians, saturation in [0,1], lightness in [0,1].
+///
+/// <https://en.wikipedia.org/wiki/HSL_and_HSV#From_RGB>
+pub fn srgb_to_hsl_single(rgb: [f64; 3]) -> [f64; 3] {
+    let v = rgb[0].max(rgb[1]).max(rgb[2]);
+    let c = v - rgb[0].min(rgb[1]).min(rgb[2]);
+    let h = if c <= f64::EPSILON {
+        0.
+    } else if (v - rgb[0]).abs() <= f64::EPSILON {
+        let h = std::f64::consts::FRAC_PI_3 * ((rgb[1] - rgb[2]) / c);
+        if h < 0. {
+            h + 2. * std::f64::consts::PI
+        } else {
+            h
+        }
+    } else if (v - rgb[1]).abs() <= f64::EPSILON {
+        std::f64::consts::FRAC_PI_3 * (2. + (rgb[2] - rgb[0]) / c)
+    } else {
+        std::f64::consts::FRAC_PI_3 * (4. + (rgb[0] - rgb[1]) / c)
+    };
+
+    let l = v - c / 2.;
+    let s = if l.abs() <= f64::EPSILON || (l - 1.).abs() <= f64::EPSILON {
+        0.
+    } else {
+        (v - l) / l.min(1. - l)
+    };
+
+    [h, s, l]
+}
 
 /// sRGB to Hue, Saturation, Lightness (HSL)
 ///
 /// Hue is in radians, saturation in [0,1], lightness in [0,1].
 ///
 /// <https://en.wikipedia.org/wiki/HSL_and_HSV#From_RGB>
-pub fn srgb_to_hsl(srgb: ArrayView3<f64>) -> Array3<f64> {
-    let mut hsl = srgb.to_owned();
-    hsl.slice_mut(s![0, .., ..])
-        .assign(&srgb.map_axis(Axis(0), |rgb| {
-            let v = rgb[0].max(rgb[1]).max(rgb[2]);
-            let c = v - rgb[0].min(rgb[1]).min(rgb[2]);
-            if c <= f64::EPSILON {
-                0.
-            } else if (v - rgb[0]).abs() <= f64::EPSILON {
-                let h = std::f64::consts::FRAC_PI_3 * ((rgb[1] - rgb[2]) / c);
-                if h < 0. {
-                    h + 2. * std::f64::consts::PI
-                } else {
-                    h
-                }
-            } else if (v - rgb[1]).abs() <= f64::EPSILON {
-                std::f64::consts::FRAC_PI_3 * (2. + (rgb[2] - rgb[0]) / c)
-            } else {
-                std::f64::consts::FRAC_PI_3 * (4. + (rgb[0] - rgb[1]) / c)
-            }
-        }));
-
-    hsl.slice_mut(s![1, .., ..])
-        .assign(&srgb.map_axis(Axis(0), |rgb| {
-            let v = rgb[0].max(rgb[1]).max(rgb[2]);
-            let c = v - rgb[0].min(rgb[1]).min(rgb[2]);
-            let l = v - c / 2.;
-
-            if l.abs() <= f64::EPSILON || (l - 1.).abs() <= f64::EPSILON {
-                0.
-            } else {
-                (v - l) / (l.min(1. - l))
-            }
-        }));
-
-    hsl.slice_mut(s![2, .., ..])
-        .assign(&srgb.map_axis(Axis(0), |rgb| {
-            let v = rgb[0].max(rgb[1]).max(rgb[2]);
-            let c = v - rgb[0].min(rgb[1]).min(rgb[2]);
-            v - c / 2.
-        }));
-
-    hsl
+pub fn srgb_to_hsl(srgb: ArrayView2<[f64; 3]>) -> Array2<[f64; 3]> {
+    srgb.mapv(srgb_to_hsl_single)
 }
 
 /// CAT02 D65 -> D50 Illuminant transform
@@ -107,19 +99,8 @@ pub fn srgb_to_ciexyz_single(srgb: [f64; 3]) -> [f64; 3] {
 /// sRGB under D65 illuminant to CIEXYZ under D50 illuminant
 ///
 /// <https://en.wikipedia.org/wiki/SRGB#The_reverse_transformation_(sRGB_to_CIE_XYZ)>
-pub fn srgb_to_ciexyz(srgb: ArrayView3<f64>) -> Array3<f64> {
-    let mut ciexyz = Array3::<f64>::zeros(srgb.raw_dim());
-
-    for i in 0..ciexyz.raw_dim()[1] {
-        for j in 0..ciexyz.raw_dim()[2] {
-            let d50 = srgb_to_ciexyz_single([srgb[[0, i, j]], srgb[[1, i, j]], srgb[[2, i, j]]]);
-            for k in 0..3 {
-                ciexyz[[k, i, j]] = d50[k];
-            }
-        }
-    }
-
-    ciexyz
+pub fn srgb_to_ciexyz(srgb: ArrayView2<[f64; 3]>) -> Array2<[f64; 3]> {
+    srgb.mapv(srgb_to_ciexyz_single)
 }
 
 /// CIEXYZ to CIELAB, both under D50 illuminant (single pixel).
@@ -138,18 +119,8 @@ pub fn ciexyz_to_cielab_single([x, y, z]: [f64; 3]) -> [f64; 3] {
 /// CIEXYZ to CIELAB, both under D50 illuminant
 ///
 /// <https://en.wikipedia.org/wiki/CIELAB_color_space#From_CIEXYZ_to_CIELAB>
-pub fn ciexyz_to_cielab(ciexyz: ArrayView3<f64>) -> Array3<f64> {
-    let mut cielab = Array3::<f64>::zeros(ciexyz.raw_dim());
-    for i in 0..ciexyz.raw_dim()[1] {
-        for j in 0..ciexyz.raw_dim()[2] {
-            let lab =
-                ciexyz_to_cielab_single([ciexyz[[0, i, j]], ciexyz[[1, i, j]], ciexyz[[2, i, j]]]);
-            for k in 0..3 {
-                cielab[[k, i, j]] = lab[k];
-            }
-        }
-    }
-    cielab
+pub fn ciexyz_to_cielab(ciexyz: ArrayView2<[f64; 3]>) -> Array2<[f64; 3]> {
+    ciexyz.mapv(ciexyz_to_cielab_single)
 }
 
 /// CIELAB to its cylindrical equivalent CIEHCL (single pixel).
@@ -161,18 +132,8 @@ pub fn cielab_to_ciehcl_single([l, a, b]: [f64; 3]) -> [f64; 3] {
 ///
 /// This is usually LCH or HLC, but it is made HCL here to
 /// align with HSL
-pub fn cielab_to_ciehcl(cielab: ArrayView3<f64>) -> Array3<f64> {
-    let mut ciehcl = Array3::<f64>::zeros(cielab.raw_dim());
-    for i in 0..cielab.raw_dim()[1] {
-        for j in 0..cielab.raw_dim()[2] {
-            let hcl =
-                cielab_to_ciehcl_single([cielab[[0, i, j]], cielab[[1, i, j]], cielab[[2, i, j]]]);
-            for k in 0..3 {
-                ciehcl[[k, i, j]] = hcl[k];
-            }
-        }
-    }
-    ciehcl
+pub fn cielab_to_ciehcl(cielab: ArrayView2<[f64; 3]>) -> Array2<[f64; 3]> {
+    cielab.mapv(cielab_to_ciehcl_single)
 }
 
 /// Function defined in CIEXYZ to CIELAB conversion
@@ -208,69 +169,90 @@ mod tests {
 
     #[test]
     fn srgb_to_hsl_is_correct() {
-        let arr = array![[
-            [1., 0., 0.],
-            [0., 1., 0.],
-            [0., 0., 1.],
-            [1., 1., 1.],
-            [0.89, 0.89, 0.89],
-            [0., 0., 0.],
-        ]]
-        .reversed_axes();
-        assert_eq!(
-            srgb_to_hsl(arr.view()).reversed_axes(),
-            array![[
-                [0., 1., 0.5],
-                [std::f64::consts::FRAC_PI_3 * 2., 1., 0.5],
-                [std::f64::consts::FRAC_PI_3 * 4., 1., 0.5],
+        let arr = Array2::from_shape_vec(
+            (1, 6),
+            vec![
+                [1., 0., 0.],
+                [0., 1., 0.],
                 [0., 0., 1.],
-                [0., 0., 0.89],
+                [1., 1., 1.],
+                [0.89, 0.89, 0.89],
                 [0., 0., 0.],
-            ]]
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            srgb_to_hsl(arr.view()),
+            Array2::from_shape_vec(
+                (1, 6),
+                vec![
+                    [0., 1., 0.5],
+                    [std::f64::consts::FRAC_PI_3 * 2., 1., 0.5],
+                    [std::f64::consts::FRAC_PI_3 * 4., 1., 0.5],
+                    [0., 0., 1.],
+                    [0., 0., 0.89],
+                    [0., 0., 0.],
+                ],
+            )
+            .unwrap()
         );
     }
 
     #[test]
     fn srgb_to_ciexyz_is_correct() {
-        let arr = array![[
-            [1., 0., 0.],
-            [0., 1., 0.],
-            [0., 0., 1.],
-            [1., 1., 1.],
-            [0., 0., 0.]
-        ]]
-        .reversed_axes();
+        let arr = Array2::from_shape_vec(
+            (1, 5),
+            vec![
+                [1., 0., 0.],
+                [0., 1., 0.],
+                [0., 0., 1.],
+                [1., 1., 1.],
+                [0., 0., 0.],
+            ],
+        )
+        .unwrap();
         assert_eq!(
-            srgb_to_ciexyz(arr.view()).reversed_axes(),
-            array![[
-                [0.43550563324299996, 0.221740574943, 0.013494928054000002],
-                [0.3886224651359999, 0.7219522484959999, 0.08794233419200001],
-                [0.14021657533599996, 0.05630936703600001, 0.723623297434],
-                [0.9643446737149999, 1.0, 0.8250605596799999],
-                [0.0, 0.0, 0.0]
-            ]]
+            srgb_to_ciexyz(arr.view()),
+            Array2::from_shape_vec(
+                (1, 5),
+                vec![
+                    [0.43550563324299996, 0.221740574943, 0.013494928054000002],
+                    [0.3886224651359999, 0.7219522484959999, 0.08794233419200001],
+                    [0.14021657533599996, 0.05630936703600001, 0.723623297434],
+                    [0.9643446737149999, 1.0, 0.8250605596799999],
+                    [0.0, 0.0, 0.0],
+                ],
+            )
+            .unwrap()
         );
     }
 
     #[test]
     fn ciexyz_to_cielab_is_correct() {
-        let arr = array![[
-            [0.43550563324299996, 0.221740574943, 0.013494928054000002],
-            [0.3886224651359999, 0.7219522484959999, 0.08794233419200001],
-            [0.14021657533599996, 0.05630936703600001, 0.723623297434],
-            [0.9643446737149999, 1.0, 0.8250605596799999],
-            [0.0, 0.0, 0.0]
-        ]]
-        .reversed_axes();
+        let arr = Array2::from_shape_vec(
+            (1, 5),
+            vec![
+                [0.43550563324299996, 0.221740574943, 0.013494928054000002],
+                [0.3886224651359999, 0.7219522484959999, 0.08794233419200001],
+                [0.14021657533599996, 0.05630936703600001, 0.723623297434],
+                [0.9643446737149999, 1.0, 0.8250605596799999],
+                [0.0, 0.0, 0.0],
+            ],
+        )
+        .unwrap();
         assert_eq!(
-            ciexyz_to_cielab(arr.view()).reversed_axes(),
-            array![[
-                [54.2111972887091, 80.98253915088566, 70.28651365985941],
-                [88.06247407807325, -79.21970052415372, 84.59230087453132],
-                [28.461577872330828, 71.28097404863834, -114.78144041108523],
-                [100.0, 0.008467818582658104, 0.003558425891725392],
-                [0.0, 0.0, 0.0]
-            ]]
+            ciexyz_to_cielab(arr.view()),
+            Array2::from_shape_vec(
+                (1, 5),
+                vec![
+                    [54.2111972887091, 80.98253915088566, 70.28651365985941],
+                    [88.06247407807325, -79.21970052415372, 84.59230087453132],
+                    [28.461577872330828, 71.28097404863834, -114.78144041108523],
+                    [100.0, 0.008467818582658104, 0.003558425891725392],
+                    [0.0, 0.0, 0.0],
+                ],
+            )
+            .unwrap()
         );
     }
 

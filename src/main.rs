@@ -175,7 +175,7 @@ fn parse_opts() -> io::Result<Opt> {
     }
 }
 
-fn load_image(file: &Option<PathBuf>) -> io::Result<Array3<f64>> {
+fn load_image(file: &Option<PathBuf>) -> io::Result<Array2<[f64; 3]>> {
     let image = match file {
         Some(filepath) => ImageReader::open(filepath)?.decode(),
         None => {
@@ -189,15 +189,15 @@ fn load_image(file: &Option<PathBuf>) -> io::Result<Array3<f64>> {
     .expect("not an image")
     .to_rgb16();
 
-    Ok(Array::from_iter(
-        image
-            .pixels()
-            .flat_map(|p| p.0)
-            .map(|p| p as f64 / u16::MAX as f64),
-    )
-    .into_shape_clone((image.height() as usize, image.width() as usize, 3))
-    .unwrap()
-    .reversed_axes())
+    Ok(Array2::from_shape_fn(
+        (image.width() as usize, image.height() as usize),
+        |(x, y)| {
+            image
+                .get_pixel(x as u32, y as u32)
+                .0
+                .map(|p| p as f64 / u16::MAX as f64)
+        },
+    ))
 }
 
 fn palette_from_implements(implements: &[Implement]) -> Vec<Color> {
@@ -214,14 +214,14 @@ fn palette_from_implements(implements: &[Implement]) -> Vec<Color> {
 }
 
 fn apply_color_method(
-    image: ArrayView3<f64>,
+    image: ArrayView2<[f64; 3]>,
     color_method: ColorMethod,
     color_model: ColorModel,
     palette: &[Color],
 ) -> Array3<f64> {
     match color_method {
         ColorMethod::Dither => {
-            let (_, width, height) = image.dim();
+            let (width, height) = image.dim();
             let image_in_color_model = color_model.convert(image);
             let implements_in_color_model = palette
                 .iter()

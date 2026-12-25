@@ -1,5 +1,5 @@
 use lyon_geom::euclid::default::Vector3D;
-use ndarray::{Array3, ArrayView1, ArrayView3, s};
+use ndarray::{Array3, ArrayView1, ArrayView2, s};
 use tracing::debug;
 
 use super::{
@@ -14,8 +14,8 @@ use crate::{
 };
 
 impl ColorModel {
-    pub fn approximate(self, image: ArrayView3<f64>, palette: &[Color]) -> Array3<f64> {
-        let (_, width, height) = image.dim();
+    pub fn approximate(self, image: ArrayView2<[f64; 3]>, palette: &[Color]) -> Array3<f64> {
+        let (width, height) = image.dim();
 
         let image_in_cylindrical_color_model = {
             let image_in_color_model = self.convert(image);
@@ -33,11 +33,7 @@ impl ColorModel {
         for y in 0..height {
             debug!(y);
             for x in 0..width {
-                let desired: [f64; 3] = image_in_cylindrical_color_model
-                    .slice(s![.., x, y])
-                    .to_vec()
-                    .try_into()
-                    .expect("image slice is a pixel");
+                let desired = image_in_cylindrical_color_model[[x, y]];
 
                 let solver = FrankWolfe {
                     function: self.objective_function(desired, &implement_xyz_deltas),
