@@ -62,5 +62,5 @@ fn test_summation() {
     }
 
     assert_ne!(input.iter().sum::<f64>(), out);
-    assert_eq!(out, 4.31968989868596570288)
+    assert_eq!(out, 4.319_689_898_685_966);
 }

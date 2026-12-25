@@ -338,9 +338,7 @@ pub fn step_edge_detection(
         .and(&positions)
         .par_for_each(|d_x, position| {
             let mut first_derivative_component = 0.;
-            let mut first_derivative_weight_sum = 0.;
             let mut laplacian_of_gaussian_component = 0.;
-            let mut laplacian_of_gaussian_weight_sum = 0.;
 
             let gradient_perpendicular_vector = edge_flow_estimate
                 .get(*position)
@@ -367,12 +365,10 @@ pub fn step_edge_detection(
                             .copied()
                             .expect("sum position is within image bounds");
                         let first_derivative_weight = gaussian_pdf_first_derivative(dist, sigma_c);
-                        first_derivative_weight_sum += first_derivative_weight;
                         first_derivative_component += first_derivative_weight * pixel;
 
                         let laplacian_of_gaussian_weight =
                             gaussian_pdf(dist, sigma_c) - rho * gaussian_pdf(dist, sigma_s);
-                        laplacian_of_gaussian_weight_sum += laplacian_of_gaussian_weight;
                         laplacian_of_gaussian_component += laplacian_of_gaussian_weight * pixel;
                     }
 
@@ -447,7 +443,7 @@ fn gaussian_pdf_first_derivative(x: f64, sigma: f64) -> f64 {
 
 #[inline]
 fn gaussian_cdf(x: f64, sigma: f64) -> f64 {
-    0.5 * (1. + erf(x / (sigma * std::f64::consts::SQRT_2)))
+    f64::midpoint(1., erf(x / (sigma * std::f64::consts::SQRT_2)))
 }
 
 fn erf(x: f64) -> f64 {

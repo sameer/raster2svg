@@ -1,8 +1,20 @@
+#[allow(
+    dead_code,
+    reason = "retained as general-purpose box-constrained global optimizer"
+)]
 pub mod adc_direct;
+#[allow(
+    dead_code,
+    reason = "retained as general-purpose box-constrained global optimizer"
+)]
 pub mod direct;
 pub mod frank_wolfe;
 
 /// Controls how the sufficient-improvement parameter `epsilon` is scaled.
+#[allow(
+    dead_code,
+    reason = "used by direct and adc_direct global optimizers"
+)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum EpsilonScaling {
     /// Original DIRECT scaling: `fmin - epsilon * |fmin|` (Jones et al. 1993, Eq. 4).

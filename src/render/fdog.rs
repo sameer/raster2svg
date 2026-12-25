@@ -1,3 +1,5 @@
+#![allow(dead_code, reason = "retained for future EdgesPlusHatching style")]
+
 use cairo::{Context, Matrix};
 use ndarray::prelude::*;
 

@@ -1,5 +1,4 @@
 #![warn(
-    clippy::from_iter_instead_of_collect,
     clippy::manual_midpoint,
     clippy::unnecessary_semicolon,
     clippy::uninlined_format_args,
@@ -44,6 +43,7 @@ mod color;
 /// Dither an image given a predefined set of colors
 mod dither;
 /// Image filter algorithms (i.e. Sobel operator, FDoG, ETF)
+#[allow(dead_code, reason = "retained for future EdgesPlusHatching style")]
 mod filter;
 /// Graph algorithms
 mod graph;
