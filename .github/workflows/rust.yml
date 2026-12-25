@@ -1,50 +1,64 @@
 name: raster2svg
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - name: Build
-        run: cargo build
-  coverage:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions-rs/toolchain@v1
+      - uses: Swatinem/rust-cache@v2
         with:
-          toolchain: nightly
-          override: true
-          profile: minimal
-          components: llvm-tools-preview
-      - uses: actions-rs/install@v0.1
+          cache-all-crates: true
+      # Use the nightly matching the latest stable release. Nightlies are sometimes
+      # not published (or lack components), so fall back to the closest earlier one.
+      - name: Get nightly date matching the stable release
+        id: stable-date
+        run: |
+          stable=$(curl -sf https://static.rust-lang.org/dist/channel-rust-stable.toml | grep '^date' -m1 | cut -d'"' -f2)
+          for days_back in $(seq 0 14); do
+            nightly=$(date -u -d "$stable - $days_back days" +%F)
+            manifest=$(curl -sf "https://static.rust-lang.org/dist/$nightly/channel-rust-nightly.toml") || continue
+            missing=0
+            for component in rustfmt-preview clippy-preview; do
+              echo "$manifest" | grep -A1 -F "[pkg.$component.target.x86_64-unknown-linux-gnu]" | grep -q '^available = true' || missing=1
+            done
+            if [ "$missing" = 0 ]; then
+              echo "Stable released $stable, using nightly-$nightly"
+              echo "date=$nightly" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "nightly-$nightly is missing or lacks rustfmt/clippy, trying an earlier one"
+          done
+          echo "::error::No nightly with rustfmt and clippy found within 14 days before stable $stable"
+          exit 1
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          crate: grcov
-          version: 0.8.0
-          use-tool-cache: true
-      - uses: actions-rs/cargo@v1
+          toolchain: nightly-${{ steps.stable-date.outputs.date }}
+          components: clippy, rustfmt
+      - name: Fmt
+        run: cargo +nightly-${{ steps.stable-date.outputs.date }} fmt --check
+      - name: Clippy
+        run: cargo +nightly-${{ steps.stable-date.outputs.date }} clippy --all-targets -- -D warnings
+  build_and_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
         with:
-          command: build
-        env:
-          RUSTFLAGS: '-Zinstrument-coverage'
-          RUSTDOCFLAGS: '-Zinstrument-coverage'
-      - uses: actions-rs/cargo@v1
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
         with:
-          command: test
-          args: --all-features --no-fail-fast
-        env:
-          RUSTFLAGS: '-Zinstrument-coverage'
-          RUSTDOCFLAGS: '-Zinstrument-coverage'
-          LLVM_PROFILE_FILE: 'codecov-instrumentation-%p-%m.profraw'
-      - name: grcov
-        run: grcov . -s . --binary-path ./target/debug/ -t lcov --branch -o lcov.info
-      - uses: codecov/codecov-action@v1
-        with:
-          token: ${{secrets.CODECOV_TOKEN}}
+          cache-all-crates: true
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build
+      - name: Test
+        run: cargo test
