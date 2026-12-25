@@ -35,31 +35,30 @@ impl ColorModel {
 
         let mut image_in_implements = Array3::<f64>::zeros((palette.len(), width, height));
         // let mut cached_colors = FxHashMap::default();
-        for y in 0..height {
-            debug!(y);
-            for x in 0..width {
-                let pixel = image[[x, y]];
-                let desired = match self {
-                    ColorModel::Cielab => cielab_to_ciehcl_single(ciexyz_to_cielab_single(
-                        srgb_to_ciexyz_single(pixel),
-                    )),
-                    ColorModel::Rgb => srgb_to_linear_rgb_single(pixel),
-                };
-
-                let solver = FrankWolfe {
-                    function: self.objective_function(desired, &implement_deltas),
-                    dimensions: implement_deltas.len(),
-                    max_iterations: DEFAULT_MAX_ITERATIONS,
-                    tolerance: DEFAULT_TOLERANCE,
-                    step: DEFAULT_STEP,
-                };
-
-                let (weights, _best_cost) = solver.run();
-
-                image_in_implements
-                    .slice_mut(s![.., x, y])
-                    .assign(&weights.view());
+        for ((x, y), &pixel) in image.indexed_iter() {
+            if x == 0 {
+                debug!(y);
             }
+            let desired = match self {
+                ColorModel::Cielab => {
+                    cielab_to_ciehcl_single(ciexyz_to_cielab_single(srgb_to_ciexyz_single(pixel)))
+                }
+                ColorModel::Rgb => srgb_to_linear_rgb_single(pixel),
+            };
+
+            let solver = FrankWolfe {
+                function: self.objective_function(desired, &implement_deltas),
+                dimensions: implement_deltas.len(),
+                max_iterations: DEFAULT_MAX_ITERATIONS,
+                tolerance: DEFAULT_TOLERANCE,
+                step: DEFAULT_STEP,
+            };
+
+            let (weights, _best_cost) = solver.run();
+
+            image_in_implements
+                .slice_mut(s![.., x, y])
+                .assign(&weights.view());
         }
 
         image_in_implements
@@ -84,10 +83,10 @@ impl ColorModel {
         };
         move |weights| {
             kbn_summation! {
-                for i in 0..implement_deltas.len() => {
-                    dx += implement_deltas[i].x * weights[i];
-                    dy += implement_deltas[i].y * weights[i];
-                    dz += implement_deltas[i].z * weights[i];
+                for (delta, &w) in implement_deltas.iter().zip(weights.iter()) => {
+                    dx += delta.x * w;
+                    dy += delta.y * w;
+                    dz += delta.z * w;
                 }
             }
             let actual_linear = [
@@ -167,7 +166,7 @@ mod tests {
         .run();
         dbg!(cost_pure, &w_pure);
         assert!(cost_pure < 1e-6);
-        assert!((w_pure[9] - 1.).abs() < 1e-6);
+        assert!((w_pure.get(9).copied().unwrap() - 1.).abs() < 1e-6);
 
         let (w_half, cost_half) = FrankWolfe {
             function: model.objective_function(half_red, &implements),
@@ -179,6 +178,6 @@ mod tests {
         .run();
         dbg!(cost_half, &w_half);
         assert!(cost_half < 1e-4);
-        assert!((w_half[9] - 0.5).abs() < 1e-4);
+        assert!((w_half.get(9).copied().unwrap() - 0.5).abs() < 1e-4);
     }
 }

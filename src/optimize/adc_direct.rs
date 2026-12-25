@@ -256,29 +256,34 @@ where
         }: &mut AdcDirectState,
     ) {
         // Pick a single longest bound, using split counts for tie-breaking.
-        let (largest_dimension, _) = b
+        let (largest_dimension, ((&b_dim, &a_dim), _)) = b
             .iter()
             .zip(a.iter())
-            .map(|(b_i, a_i)| (b_i - a_i).abs())
+            .zip(dimension_split_counters.iter())
             .enumerate()
-            .max_by(|(i, x), (j, y)| {
-                x.cmp(y).then(
-                    dimension_split_counters[*i]
-                        .cmp(&dimension_split_counters[*j])
-                        .reverse(),
-                )
+            .max_by(|(_, ((b1, a1), c1)), (_, ((b2, a2), c2))| {
+                (*b1 - *a1)
+                    .abs()
+                    .cmp(&(*b2 - *a2).abs())
+                    .then(c1.cmp(c2).reverse())
             })
             .unwrap();
 
         // Update split counters for tie-breaking.
-        dimension_split_counters[largest_dimension] += 1;
+        if let Some(counter) = dimension_split_counters.get_mut(largest_dimension) {
+            *counter += 1;
+        }
 
         const SPLIT_RATIO: Rational64 = Rational64::new_raw(2, 3);
         let mut u = a.clone();
-        u[largest_dimension] += (b[largest_dimension] - a[largest_dimension]) * SPLIT_RATIO;
+        if let Some(u_dim) = u.get_mut(largest_dimension) {
+            *u_dim += (b_dim - a_dim) * SPLIT_RATIO;
+        }
 
         let mut v = b.clone();
-        v[largest_dimension] += (a[largest_dimension] - b[largest_dimension]) * SPLIT_RATIO;
+        if let Some(v_dim) = v.get_mut(largest_dimension) {
+            *v_dim += (a_dim - b_dim) * SPLIT_RATIO;
+        }
 
         let f_a = *evaluations.get(&a).unwrap();
         let f_b = *evaluations.get(&b).unwrap();
@@ -330,7 +335,11 @@ where
             ];
 
             match rectangles_by_size.binary_search_by(|g| g.size.cmp(&size)) {
-                Ok(i) => rectangles_by_size[i].rectangles.extend(new_rectangles),
+                Ok(i) => {
+                    if let Some(group) = rectangles_by_size.get_mut(i) {
+                        group.rectangles.extend(new_rectangles);
+                    }
+                }
                 Err(i) => rectangles_by_size.insert(
                     i,
                     Group {
@@ -369,7 +378,7 @@ mod test {
     #[test]
     fn test_direct() {
         let direct = AdcDirect {
-            function: |val| val[0].powi(2) + val[1].powi(2),
+            function: |val| val.iter().map(|v| v.powi(2)).sum(),
             bounds: Array::from_elem(2, [-10., 10.]),
             max_evaluations: Some(10_000),
             max_iterations: None,

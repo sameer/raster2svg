@@ -44,8 +44,8 @@ pub fn abs_distance_squared<T: PrimInt + Signed + Debug, const N: usize>(
     b: [T; N],
 ) -> T {
     let mut acc = T::zero();
-    for i in 0..N {
-        acc = acc + (a[i] - b[i]).pow(2);
+    for (a_i, b_i) in a.into_iter().zip(b) {
+        acc = acc + (a_i - b_i).pow(2);
     }
     acc
 }

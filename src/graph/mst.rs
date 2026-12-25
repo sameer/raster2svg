@@ -59,7 +59,9 @@ where
     if let Some(first_vertex) = delaunay.vertices().next() {
         let first_vertex = *first_vertex;
         in_mst.insert(first_vertex);
-        edge_priority_queue.extend(edges_by_vertex[&first_vertex].iter().map(Reverse));
+        if let Some(edges) = edges_by_vertex.get(&first_vertex) {
+            edge_priority_queue.extend(edges.iter().map(Reverse));
+        }
     }
 
     let mut mst = Vec::with_capacity(num_vertices.saturating_sub(1));
@@ -72,12 +74,14 @@ where
         }
         mst.push([shortest_edge.from, shortest_edge.to]);
 
-        edge_priority_queue.extend(
-            edges_by_vertex[&shortest_edge.to]
-                .iter()
-                .filter(|edge| !in_mst.contains(&edge.to))
-                .map(Reverse),
-        );
+        if let Some(edges) = edges_by_vertex.get(&shortest_edge.to) {
+            edge_priority_queue.extend(
+                edges
+                    .iter()
+                    .filter(|edge| !in_mst.contains(&edge.to))
+                    .map(Reverse),
+            );
+        }
         if mst.len() == num_vertices.saturating_sub(1) {
             // Early stopping condition, MST already has all the edges
             break;

@@ -634,7 +634,7 @@ impl<'a> Tour<'a> {
     fn into_vertices<T: Copy>(self, vertices: &[[T; 2]]) -> Vec<[T; 2]> {
         self.inner
             .into_iter()
-            .map(|vertex_idx| vertices[vertex_idx.0])
+            .filter_map(|vertex_idx| vertices.get(vertex_idx.0).copied())
             .collect()
     }
 }

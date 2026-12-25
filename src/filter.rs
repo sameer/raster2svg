@@ -116,8 +116,8 @@ pub fn flow_based_difference_of_gaussians(
             .par_for_each(|i_x, position| {
                 let mut f_t_sum = 0.;
                 // Rotate ETF vector 90° clockwise
-                let gradient_perpendicular_vector =
-                    vector(etf[*position].y, -etf[*position].x).normalize();
+                let etf_vec = etf.get(*position).copied().unwrap();
+                let gradient_perpendicular_vector = vector(etf_vec.y, -etf_vec.x).normalize();
                 let iterate_by_y =
                     gradient_perpendicular_vector.y.abs() > gradient_perpendicular_vector.x.abs();
                 let line_equation = Line {
@@ -133,7 +133,7 @@ pub fn flow_based_difference_of_gaussians(
                             let f_t = gaussian_pdf(t as f64, sigma_c)
                                 - rho * gaussian_pdf(t as f64, sigma_s);
                             f_t_sum += f_t;
-                            *i_x += i[integration_position] * f_t;
+                            *i_x += i.get(integration_position).copied().unwrap() * f_t;
                         }
 
                         let mut reached_edge_of_image = false;
@@ -179,7 +179,7 @@ pub fn flow_based_difference_of_gaussians(
                     for s in 0..=s_range {
                         // An important distinction here: as opposed to the gradient_perpendicular_vector,
                         // the flow_vector is NOT fixed and changes as the position is updated to follow the curve.
-                        let flow_vector = etf[integration_position];
+                        let flow_vector = etf.get(integration_position).copied().unwrap();
 
                         let iterate_by_y = flow_vector.y.abs() > flow_vector.x.abs();
                         let line_equation = Line {
@@ -194,7 +194,11 @@ pub fn flow_based_difference_of_gaussians(
                         if !(s == 0 && direction > 0.0) {
                             let g_m = gaussian_pdf(s as f64, sigma_m);
                             g_m_sum += g_m;
-                            *h_x += integrated_over_t[integration_position] * g_m;
+                            *h_x += integrated_over_t
+                                .get(integration_position)
+                                .copied()
+                                .unwrap()
+                                * g_m;
                         }
 
                         let mut reached_edge_of_image = false;
@@ -320,7 +324,8 @@ pub fn step_edge_detection(
             let mut laplacian_of_gaussian_component = 0.;
             let mut laplacian_of_gaussian_weight_sum = 0.;
 
-            let gradient_perpendicular_vector = edge_flow_estimate[*position][0].normalize();
+            let gradient_perpendicular_vector =
+                edge_flow_estimate.get(*position).copied().unwrap()[0].normalize();
             let iterate_by_y =
                 gradient_perpendicular_vector.y.abs() > gradient_perpendicular_vector.x.abs();
             let line_equation = Line {
@@ -336,15 +341,15 @@ pub fn step_edge_detection(
                         let dist = (vector(position[0] as f64, position[1] as f64)
                             - vector(sum_position[0] as f64, sum_position[1] as f64))
                         .length();
+                        let pixel = image.get(sum_position).copied().unwrap();
                         let first_derivative_weight = gaussian_pdf_first_derivative(dist, sigma_c);
                         first_derivative_weight_sum += first_derivative_weight;
-                        first_derivative_component += first_derivative_weight * image[sum_position];
+                        first_derivative_component += first_derivative_weight * pixel;
 
                         let laplacian_of_gaussian_weight =
                             gaussian_pdf(dist, sigma_c) - rho * gaussian_pdf(dist, sigma_s);
                         laplacian_of_gaussian_weight_sum += laplacian_of_gaussian_weight;
-                        laplacian_of_gaussian_component +=
-                            laplacian_of_gaussian_weight * image[sum_position];
+                        laplacian_of_gaussian_component += laplacian_of_gaussian_weight * pixel;
                     }
 
                     let mut reached_edge_of_image = false;
@@ -456,6 +461,9 @@ mod tests {
         let image = Array2::ones((3, 3));
         let kernel = array![[1., 2., 3.], [4., 5., 6.], [7., 8., 9.]];
         let result = convolve(image.view(), kernel.view());
-        assert_eq!(result[[1, 1]], (1..=9).sum::<usize>() as f64);
+        assert_eq!(
+            result.get((1, 1)).copied(),
+            Some((1..=9).sum::<usize>() as f64)
+        );
     }
 }

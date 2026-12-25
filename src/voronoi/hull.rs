@@ -36,8 +36,8 @@ where
         if lower.last() == Some(point) {
             continue;
         }
-        while lower.len() >= 2
-            && !is_counter_clockwise(lower[lower.len() - 2], lower[lower.len() - 1], *point)
+        while let Some(&[prev, last]) = lower.last_chunk::<2>()
+            && !is_counter_clockwise(prev, last, *point)
         {
             lower.pop();
         }
@@ -56,8 +56,8 @@ where
         if upper.last() == Some(point) {
             continue;
         }
-        while upper.len() >= 2
-            && !is_counter_clockwise(upper[upper.len() - 2], upper[upper.len() - 1], *point)
+        while let Some(&[prev, last]) = upper.last_chunk::<2>()
+            && !is_counter_clockwise(prev, last, *point)
         {
             upper.pop();
         }

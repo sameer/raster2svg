@@ -223,8 +223,9 @@ where
         for (j, group) in rectangles_by_size.iter().enumerate() {
             let group_size = self.size_to_f64(group.size);
             // Lemma 3.3 (7) values
-            let maximum_smaller_diff = rectangles_by_size[..j]
+            let maximum_smaller_diff = rectangles_by_size
                 .iter()
+                .take(j)
                 .map(|smaller_group| {
                     slope(
                         group.fmin(),
@@ -233,8 +234,9 @@ where
                     )
                 })
                 .max_by(f64::total_cmp);
-            let minimum_larger_diff = rectangles_by_size[j + 1..]
+            let minimum_larger_diff = rectangles_by_size
                 .iter()
+                .skip(j + 1)
                 .map(|larger_group| {
                     slope(
                         larger_group.fmin(),
@@ -268,7 +270,9 @@ where
 
         let mut potentially_optimal = vec![];
         for i in potentially_optimal_group_indices {
-            let group = &mut rectangles_by_size[i];
+            let Some(group) = rectangles_by_size.get_mut(i) else {
+                continue;
+            };
             let group_fmin = group.fmin();
             while let Some(rectangle) = group.rectangles.peek() {
                 if (rectangle.fmin - group_fmin).abs() < f64::EPSILON {
@@ -309,14 +313,9 @@ where
                 .bound_lengths
                 .iter()
                 .copied()
+                .zip(dimension_split_counters.iter().copied())
                 .enumerate()
-                .max_by(|(i, a), (j, b)| {
-                    a.cmp(b).then(
-                        dimension_split_counters[*i]
-                            .cmp(&dimension_split_counters[*j])
-                            .reverse(),
-                    )
-                })
+                .max_by(|(_, (a, ca)), (_, (b, cb))| a.cmp(b).then(ca.cmp(cb).reverse()))
                 .map(|(i, _)| i)
                 .unwrap();
             vec![bound]
@@ -334,14 +333,20 @@ where
         };
 
         // Update split counters for tie-breaking in reduced global drag.
-        for i in &indices {
-            dimension_split_counters[*i] += 1;
+        for &i in &indices {
+            if let Some(counter) = dimension_split_counters.get_mut(i) {
+                *counter += 1;
+            }
         }
 
         // Difference vector for each dimension being split (indices x dimensions)
         let mut δ_e = Array2::zeros((indices.len(), dimensions));
-        for (i, dim) in indices.iter().enumerate() {
-            δ_e[[i, *dim]] = rectangle.bound_lengths[*dim] / 3;
+        for (i, &dim) in indices.iter().enumerate() {
+            if let (Some(&len), Some(slot)) =
+                (rectangle.bound_lengths.get(dim), δ_e.get_mut((i, dim)))
+            {
+                *slot = len / 3;
+            }
         }
 
         // function inputs (indices x 2 x dimensions)
@@ -377,8 +382,13 @@ where
         });
 
         // Divide starting with the dimension with the smallest (best) wj
-        let mut indices_that_sort_w = (0..w_values.len()).collect::<Vec<_>>();
-        indices_that_sort_w.sort_unstable_by(|i, j| w_values[*i].total_cmp(&w_values[*j]));
+        let mut split_order = indices
+            .iter()
+            .copied()
+            .enumerate()
+            .zip(w_values.iter().copied())
+            .collect::<Vec<_>>();
+        split_order.sort_unstable_by(|(_, a), (_, b)| a.total_cmp(b));
 
         // Each split divides into 3 rectangles.
         // Because we may have multiple splits, we keep prev_rectangle for splitting along subsequent wj.
@@ -387,10 +397,11 @@ where
         // The size shrinks after each iteration so we only need to search below a previously found size.
         let mut binary_search_upper_bound = rectangles_by_size.len();
 
-        for wj_index in indices_that_sort_w {
-            let dim = indices[wj_index];
+        for ((wj_index, dim), _) in split_order {
             let mut bound_lengths = prev_rectangle.bound_lengths;
-            bound_lengths[dim] /= 3;
+            if let Some(len) = bound_lengths.get_mut(dim) {
+                *len /= 3;
+            }
             // For L2, store squared distance for exact `Rational64` grouping; sqrt is applied in `size_to_f64`.
             let mut size = Rational64::ZERO;
             for len in &bound_lengths {
@@ -408,13 +419,16 @@ where
                     bound_lengths: bound_lengths.clone(),
                     size,
                     center: c_δ_e.slice(s![wj_index, k, ..]).to_owned(),
-                    fmin: f_c_δ_e[[wj_index, k]],
+                    fmin: f_c_δ_e.get((wj_index, k)).copied().unwrap(),
                 });
-                match rectangles_by_size[..binary_search_upper_bound]
-                    .binary_search_by(|g| g.size.cmp(&size))
-                {
+                let search_slice = rectangles_by_size
+                    .get(..binary_search_upper_bound)
+                    .unwrap_or_default();
+                match search_slice.binary_search_by(|g| g.size.cmp(&size)) {
                     Ok(i) => {
-                        rectangles_by_size[i].rectangles.extend(left_and_right);
+                        if let Some(group) = rectangles_by_size.get_mut(i) {
+                            group.rectangles.extend(left_and_right);
+                        }
                         binary_search_upper_bound = i + 1;
                     }
                     Err(i) => {
@@ -445,11 +459,14 @@ where
             .iter()
             .any(|&len| len > min_bound_length)
         {
-            match rectangles_by_size[..binary_search_upper_bound]
-                .binary_search_by(|g| g.size.cmp(&prev_rectangle.size))
-            {
+            let search_slice = rectangles_by_size
+                .get(..binary_search_upper_bound)
+                .unwrap_or_default();
+            match search_slice.binary_search_by(|g| g.size.cmp(&prev_rectangle.size)) {
                 Ok(i) => {
-                    rectangles_by_size[i].rectangles.push(prev_rectangle);
+                    if let Some(group) = rectangles_by_size.get_mut(i) {
+                        group.rectangles.push(prev_rectangle);
+                    }
                 }
                 Err(i) => {
                     rectangles_by_size.insert(
@@ -548,7 +565,7 @@ mod test {
     #[test]
     fn test_direct() {
         let direct = Direct {
-            function: |val| val[0].powi(2) + val[1].powi(2),
+            function: |val| val.iter().map(|v| v.powi(2)).sum(),
             bounds: Array::from_elem(2, [-10., 10.]),
             max_evaluations: Some(1000),
             max_iterations: None,

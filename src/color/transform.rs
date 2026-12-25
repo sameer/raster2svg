@@ -83,18 +83,18 @@ pub fn srgb_to_ciexyz_single(srgb: [f64; 3]) -> [f64; 3] {
         [0.0193, 0.1192, 0.9505],
     ];
 
+    let linear = srgb.map(gamma_expand_rgb);
     let mut d65 = [0.; 3];
-    for (k, &channel) in srgb.iter().enumerate() {
-        let gamma_expanded = gamma_expand_rgb(channel);
-        for (l, d65_l) in d65.iter_mut().enumerate() {
-            *d65_l += SRGB_TO_CIEXYZ[l][k] * gamma_expanded;
+    for (d65_l, row) in d65.iter_mut().zip(&SRGB_TO_CIEXYZ) {
+        for (&coeff, &channel) in row.iter().zip(&linear) {
+            *d65_l += coeff * channel;
         }
     }
 
     let mut d50 = [0.; 3];
-    for (k, d50_k) in d50.iter_mut().enumerate() {
-        for (l, &d65_l) in d65.iter().enumerate() {
-            *d50_k += CHROMATIC_ADAPTATION_TRANSFORM[k][l] * d65_l;
+    for (d50_k, row) in d50.iter_mut().zip(&CHROMATIC_ADAPTATION_TRANSFORM) {
+        for (&coeff, &d65_l) in row.iter().zip(&d65) {
+            *d50_k += coeff * d65_l;
         }
         *d50_k = d50_k.clamp(0., 1.);
     }

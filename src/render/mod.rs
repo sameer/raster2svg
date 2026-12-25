@@ -74,7 +74,8 @@ pub fn render_stipple_based(
 
         ctx.set_line_cap(LineCap::Round);
         ctx.set_line_join(LineJoin::Round);
-        ctx.set_source_rgb(color[0], color[1], color[2]);
+        let [r, g, b] = *color.as_ref();
+        ctx.set_source_rgb(r, g, b);
         ctx.set_line_width(implement_diameter.get::<millimeter>());
 
         match style {
@@ -233,8 +234,12 @@ fn run_mlbg_stippling(
             let global_sites_to_points =
                 colors_to_assignments(&global_sites, global_colored_pixels.view());
             for (points, annotated_site) in global_sites_to_points.into_iter().zip(&global_sites) {
-                acc[annotated_site.annotation.0][annotated_site.annotation.1] =
-                    calculate_centroid(global_density.view(), &points);
+                if let Some(slot) = acc
+                    .get_mut(annotated_site.annotation.0)
+                    .and_then(|row| row.get_mut(annotated_site.annotation.1))
+                {
+                    *slot = calculate_centroid(global_density.view(), &points);
+                }
             }
             acc
         } else {

@@ -1,4 +1,4 @@
-use std::{fmt, fmt::Display, num::ParseIntError, ops::Index, str::FromStr};
+use std::{fmt, fmt::Display, num::ParseIntError, str::FromStr};
 
 use ndarray::{Array2, ArrayView2};
 
@@ -144,13 +144,6 @@ fn hsl_to_bicone([h, s, l]: [f64; 3]) -> [f64; 3] {
 #[derive(Clone, Copy, Debug)]
 pub struct Color([f64; 3]);
 
-impl Index<usize> for Color {
-    type Output = f64;
-    fn index(&'_ self, i: usize) -> &'_ Self::Output {
-        &self.0[i]
-    }
-}
-
 impl From<[f64; 3]> for Color {
     fn from(color: [f64; 3]) -> Self {
         Self(color)
@@ -164,24 +157,15 @@ impl AsRef<[f64; 3]> for Color {
 }
 
 impl From<Color> for [u8; 3] {
-    fn from(c: Color) -> Self {
-        [
-            (c[0] * 255.).round() as u8,
-            (c[1] * 255.).round() as u8,
-            (c[2] * 255.).round() as u8,
-        ]
+    fn from(Color(channels): Color) -> Self {
+        channels.map(|c| (c * 255.).round() as u8)
     }
 }
 
 impl Display for Color {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "#{:02x}{:02x}{:02x}",
-            (self[0] * 255.).round() as u8,
-            (self[1] * 255.).round() as u8,
-            (self[2] * 255.).round() as u8
-        )
+        let [r, g, b] = <[u8; 3]>::from(*self);
+        write!(f, "#{r:02x}{g:02x}{b:02x}")
     }
 }
 

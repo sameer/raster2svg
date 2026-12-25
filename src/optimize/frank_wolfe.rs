@@ -183,7 +183,9 @@ where
             if result.value < best_f {
                 best_f = result.value;
                 best_weights.fill(0.);
-                best_weights[i] = result.gamma;
+                if let Some(slot) = best_weights.get_mut(i) {
+                    *slot = result.gamma;
+                }
             }
         }
 

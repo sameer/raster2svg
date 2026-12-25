@@ -10,6 +10,7 @@
     clippy::float_cmp,
     clippy::index_refutable_slice
 )]
+#![deny(clippy::indexing_slicing)]
 
 use std::{
     env,
@@ -241,17 +242,16 @@ fn apply_color_method(
             let dithered = FloydSteinberg.dither(image_in_color_model.view(), &colors_float);
             #[cfg(debug_assertions)]
             let mut buf = RgbImage::new(width as u32, height as u32);
-            for y in 0..height {
-                for x in 0..width {
-                    let k = dithered[[x, y]];
-                    if k == palette.len() {
-                        #[cfg(debug_assertions)]
-                        buf.put_pixel(x as u32, y as u32, Rgb([255; 3]));
-                        continue;
-                    }
+            for ((x, y), &k) in dithered.indexed_iter() {
+                if let Some(&color) = palette.get(k) {
                     #[cfg(debug_assertions)]
-                    buf.put_pixel(x as u32, y as u32, Rgb((palette[k]).into()));
-                    image_in_implements[[k, x, y]] = 1.0;
+                    buf.put_pixel(x as u32, y as u32, Rgb(color.into()));
+                    if let Some(slot) = image_in_implements.get_mut((k, x, y)) {
+                        *slot = 1.0;
+                    }
+                } else {
+                    #[cfg(debug_assertions)]
+                    buf.put_pixel(x as u32, y as u32, Rgb([255; 3]));
                 }
             }
             #[cfg(debug_assertions)]

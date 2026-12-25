@@ -48,40 +48,36 @@ impl Dither for FloydSteinberg {
         let mut compensated_image = image.to_owned();
         for y in 0..height {
             for x in 0..width {
-                let old = compensated_image[[x, y]];
+                let Some(&old) = compensated_image.get((x, y)) else {
+                    continue;
+                };
                 let new = self.find_closest_palette_color(palette, old).unwrap_or(0);
-                dithered[[x, y]] = new;
-                let quantization_error =
-                    std::array::from_fn::<f64, N, _>(|c| old[c] - palette[new][c]);
+                if let Some(cell) = dithered.get_mut((x, y)) {
+                    *cell = new;
+                }
+                let Some(&new_color) = palette.get(new) else {
+                    continue;
+                };
+                let mut quantization_error = [0.; N];
+                for ((err, &o), &n) in quantization_error.iter_mut().zip(&old).zip(&new_color) {
+                    *err = o - n;
+                }
                 for ([i, j], error_fraction) in [
                     ([1, 0], 7. / 16.),
                     ([-1isize, 1], 3. / 16.),
                     ([0, 1], 5. / 16.),
                     ([1, 1], 1. / 16.),
                 ] {
-                    let x_i = match i {
-                        1 if x + 1 == width => {
-                            continue;
-                        }
-                        -1 if x == 0 => {
-                            continue;
-                        }
-                        1 => x + 1,
-                        -1 => x - 1,
-                        0 => x,
-                        _ => unreachable!(),
+                    let Some(x_i) = x.checked_add_signed(i) else {
+                        continue;
                     };
-                    let y_j = match j {
-                        1 if y + 1 == height => {
-                            continue;
-                        }
-                        1 => y + 1,
-                        0 => y,
-                        _ => unreachable!(),
+                    let Some(y_j) = y.checked_add_signed(j) else {
+                        continue;
                     };
-                    let pixel = &mut compensated_image[[x_i, y_j]];
-                    for (p, q) in pixel.iter_mut().zip(quantization_error.iter()) {
-                        *p += q * error_fraction;
+                    if let Some(pixel) = compensated_image.get_mut((x_i, y_j)) {
+                        for (p, q) in pixel.iter_mut().zip(quantization_error.iter()) {
+                            *p += q * error_fraction;
+                        }
                     }
                 }
             }

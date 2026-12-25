@@ -135,9 +135,9 @@ pub fn jump_flooding_voronoi<
         for seed in site.seeds(&dimensions) {
             let mut index = [0usize; N];
             let mut in_bounds = true;
-            for i in 0..N {
-                match seed[i].to_usize() {
-                    Some(coord) if coord < dims[i] => index[i] = coord,
+            for ((dst, coord), dim) in index.iter_mut().zip(seed).zip(dims) {
+                match coord.to_usize() {
+                    Some(c) if c < dim => *dst = c,
                     _ => {
                         in_bounds = false;
                         break;
@@ -147,8 +147,11 @@ pub fn jump_flooding_voronoi<
             if !in_bounds {
                 continue;
             }
-            let cell = &mut grid[index.as_slice()];
-            if *cell == usize::MAX || site.dist(seed) < sites[*cell].dist(seed) {
+            if let Some(cell) = grid.get_mut(index.as_slice())
+                && sites
+                    .get(*cell)
+                    .is_none_or(|existing| site.dist(seed) < existing.dist(seed))
+            {
                 *cell = color;
             }
         }
@@ -206,14 +209,14 @@ pub fn jump_flooding_voronoi<
                 get_slice_info_for_offset(x_dir * round_step as i32, y_dir * round_step as i32);
             par_azip! {
                 (dest in scratchpad.slice_mut(center_slice_info), sample in grid.slice(kernel_slice_info), here in positions.slice(center_slice_info)) {
-                    *dest = if *dest == usize::MAX {
-                        *sample
-                    } else if *sample == usize::MAX {
-                        *dest
-                    } else if sites[*sample].dist(*here) < sites[*dest].dist(*here) {
-                        *sample
-                    } else {
-                        *dest
+                    *dest = match (sites.get(*sample), sites.get(*dest)) {
+                        (Some(_), None) => *sample,
+                        (Some(sample_site), Some(dest_site))
+                            if sample_site.dist(*here) < dest_site.dist(*here) =>
+                        {
+                            *sample
+                        }
+                        _ => *dest,
                     };
                 }
             };
@@ -234,13 +237,13 @@ pub fn colors_to_assignments<const N: usize, S: Site<N, T>, T: PrimInt + FromPri
     }
     let expected_assignment_capacity = grid.len() / sites.len();
     let mut sites_to_points = vec![Vec::with_capacity(expected_assignment_capacity); sites.len()];
-    grid.indexed_iter().for_each(|(idx, site)| {
-        let mut t_idx = [T::zero(); N];
-        for i in 0..N {
-            t_idx[i] = T::from_usize(idx[i]).unwrap();
-        }
-        if *site != usize::MAX {
-            sites_to_points[*site].push(t_idx);
+    grid.indexed_iter().for_each(|(idx, &site)| {
+        if let Some(points) = sites_to_points.get_mut(site) {
+            let mut t_idx = [T::zero(); N];
+            for (dst, &coord) in t_idx.iter_mut().zip(idx.slice()) {
+                *dst = T::from_usize(coord).unwrap();
+            }
+            points.push(t_idx);
         }
     });
     sites_to_points
@@ -274,7 +277,7 @@ pub fn calculate_density<T: PrimInt>(image: ArrayView2<f64>, points: &[[T; 2]]) 
             'loop: {
                 let x = x.to_usize().unwrap();
                 let y = y.to_usize().unwrap();
-                let value = image[[x, y]];
+                let value = image.get((x, y)).copied().unwrap();
             }
             m00 += value;
         }
@@ -291,7 +294,7 @@ pub fn calculate_centroid<T: PrimInt>(
             'loop: {
                 let x = x.to_usize().unwrap();
                 let y = y.to_usize().unwrap();
-                let value = image[[x, y]];
+                let value = image.get((x, y)).copied().unwrap();
                 let x = x as f64;
                 let y = y as f64;
             }
@@ -316,7 +319,7 @@ fn calculate_moments<T: PrimInt>(image: ArrayView2<f64>, points: &[[T; 2]]) -> M
             'loop: {
                 let x = x.to_usize().unwrap();
                 let y = y.to_usize().unwrap();
-                let value = image[[x, y]];
+                let value = image.get((x, y)).copied().unwrap();
                 let x = x as f64;
                 let y = y as f64;
             }
@@ -339,7 +342,7 @@ fn calculate_moments<T: PrimInt>(image: ArrayView2<f64>, points: &[[T; 2]]) -> M
             'loop: {
                 let x = x.to_usize().unwrap();
                 let y = y.to_usize().unwrap();
-                let value = image[[x, y]];
+                let value = image.get((x, y)).copied().unwrap();
                 let x = x as f64;
                 let y = y as f64;
             }
@@ -465,10 +468,10 @@ impl<T: PrimInt + FromPrimitive + Debug + Default> CellProperties<T> {
                         (false, false, other) => {
                             #[cfg(debug_assertions)]
                             to_svg(&hull, centroid, phi_vector, other);
-                            if other.len() >= 2 {
+                            if let [from, to, ..] = other {
                                 LineSegment {
-                                    from: other[0],
-                                    to: other[1],
+                                    from: *from,
+                                    to: *to,
                                 }
                             } else {
                                 fallback_segment
@@ -632,8 +635,9 @@ mod tests {
                     .map(|site| abs_distance_squared(*site, [i as i64, j as i64]))
                     .min()
                     .unwrap();
+                let assigned = assignments.get([i, j].as_slice()).copied().unwrap();
                 let actual_distance =
-                    abs_distance_squared(sites[assignments[[i, j]]], [i as i64, j as i64]);
+                    abs_distance_squared(*sites.get(assigned).unwrap(), [i as i64, j as i64]);
 
                 // Don't check the assigned site because of distance ties
                 assert_eq!(min_distance, actual_distance);
