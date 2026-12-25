@@ -6,6 +6,10 @@ use ndarray::prelude::*;
 use rand::{RngExt, rng};
 use spade::delaunay::IntDelaunayTriangulation;
 use tracing::{debug, info, warn};
+use uom::si::{
+    f64::Length,
+    length::{inch, millimeter},
+};
 
 use crate::{
     Style,
@@ -25,24 +29,34 @@ pub mod fdog;
 /// TODO: implement is assumed to be circular, can this support non-circular implements?
 pub fn render_stipple_based(
     class_images: ArrayView3<f64>,
-    implement_diameters_in_pixels: &[f64],
+    implement_diameters: &[Length],
+    dots_per_inch: f64,
     colors: &[Color],
     super_sample: usize,
     style: Style,
     ctx: &Context,
-    matrix: Matrix,
 ) {
     let (_, width, height) = class_images.dim();
     let (Some(width), Some(height)) = (NonZeroUsize::new(width), NonZeroUsize::new(height)) else {
         warn!("Image has zero width or height, skipping");
         return;
     };
+    let dots_per_mm = dots_per_inch / Length::new::<inch>(1.).get::<millimeter>();
+    let mut matrix = Matrix::identity();
+    matrix.scale(
+        1.0 / dots_per_mm / super_sample as f64,
+        1.0 / dots_per_mm / super_sample as f64,
+    );
+    let implement_diameters_in_pixels = implement_diameters
+        .iter()
+        .map(|d| d.get::<inch>() * dots_per_inch)
+        .collect::<Vec<_>>();
     let class_to_sites =
-        run_mlbg_stippling(class_images, implement_diameters_in_pixels, super_sample);
+        run_mlbg_stippling(class_images, &implement_diameters_in_pixels, super_sample);
 
-    for (((image, implement_diameter_in_pixels), color), mut voronoi_sites) in class_images
+    for (((image, implement_diameter), color), mut voronoi_sites) in class_images
         .axis_iter(Axis(0))
-        .zip(implement_diameters_in_pixels.iter())
+        .zip(implement_diameters.iter())
         .zip(colors.iter())
         .zip(class_to_sites)
     {
@@ -62,18 +76,20 @@ pub fn render_stipple_based(
         ctx.set_line_cap(LineCap::Round);
         ctx.set_line_join(LineJoin::Round);
         ctx.set_source_rgb(color[0], color[1], color[2]);
-        ctx.set_line_width(*implement_diameter_in_pixels);
+        ctx.set_line_width(implement_diameter.get::<millimeter>());
 
         match style {
             Style::Stipple => {
                 debug!("Draw to svg");
+                let radius_in_ss_pixels =
+                    implement_diameter.get::<inch>() * dots_per_inch * super_sample as f64 / 2.0;
                 ctx.set_matrix(matrix);
                 for site in voronoi_sites {
-                    ctx.move_to(site[0] as f64, site[1] as f64);
+                    ctx.new_sub_path();
                     ctx.arc(
                         site[0] as f64,
                         site[1] as f64,
-                        implement_diameter_in_pixels / 2.0,
+                        radius_in_ss_pixels,
                         0.,
                         std::f64::consts::TAU,
                     );
@@ -97,6 +113,7 @@ pub fn render_stipple_based(
                         for point in hull.iter().skip(1) {
                             ctx.line_to(point[0] as f64, point[1] as f64);
                         }
+                        ctx.close_path();
                         ctx.set_matrix(Matrix::identity());
                         ctx.stroke().unwrap();
                     }
@@ -112,8 +129,8 @@ pub fn render_stipple_based(
                 for next in tsp.iter().skip(1) {
                     ctx.line_to(next[0] as f64, next[1] as f64);
                 }
-                ctx.stroke().unwrap();
                 ctx.set_matrix(Matrix::identity());
+                ctx.stroke().unwrap();
             }
             Style::Triangulation | Style::Mst => {
                 let mut delaunay = IntDelaunayTriangulation::with_tree_locate();
@@ -136,13 +153,12 @@ pub fn render_stipple_based(
                     let tree = mst::compute_mst(&delaunay);
                     debug!("Draw to svg");
                     ctx.set_matrix(matrix);
-                    ctx.move_to(tree[0][0][0] as f64, tree[0][0][1] as f64);
                     for edge in &tree {
                         ctx.move_to(edge[0][0] as f64, edge[0][1] as f64);
                         ctx.line_to(edge[1][0] as f64, edge[1][1] as f64);
                     }
-                    ctx.stroke().unwrap();
                     ctx.set_matrix(Matrix::identity());
+                    ctx.stroke().unwrap();
                 }
             }
             Style::EdgesPlusHatching => unreachable!(),

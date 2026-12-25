@@ -21,7 +21,7 @@ use std::{
     vec,
 };
 
-use cairo::{Context, Matrix, SvgUnit};
+use cairo::{Context, SvgUnit};
 use clap::{Parser, ValueEnum};
 use dither::{Dither, FloydSteinberg};
 use image::ImageReader;
@@ -299,12 +299,13 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
                     .iter()
                     .map(|implement| {
                         if let Implement::Pen { diameter, .. } = implement {
-                            diameter.get::<millimeter>() * dots_per_mm
+                            *diameter
                         } else {
                             todo!()
                         }
                     })
                     .collect::<Vec<_>>(),
+                opt.dots_per_inch,
                 &opt.implements
                     .iter()
                     .map(|implement| {
@@ -318,14 +319,6 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
                 opt.super_sample,
                 opt.style,
                 &ctx,
-                {
-                    let mut mat = Matrix::identity();
-                    mat.scale(
-                        1.0 / dots_per_mm / opt.super_sample as f64,
-                        1.0 / dots_per_mm / opt.super_sample as f64,
-                    );
-                    mat
-                },
             );
         }
         Style::EdgesPlusHatching => {
