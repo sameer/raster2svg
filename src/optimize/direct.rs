@@ -276,7 +276,9 @@ where
             let group_fmin = group.fmin();
             while let Some(rectangle) = group.rectangles.peek() {
                 if (rectangle.fmin - group_fmin).abs() < f64::EPSILON {
-                    potentially_optimal.push(group.rectangles.pop().unwrap());
+                    if let Some(rect) = group.rectangles.pop() {
+                        potentially_optimal.push(rect);
+                    }
                 } else {
                     break;
                 }
@@ -317,11 +319,16 @@ where
                 .enumerate()
                 .max_by(|(_, (a, ca)), (_, (b, cb))| a.cmp(b).then(ca.cmp(cb).reverse()))
                 .map(|(i, _)| i)
-                .unwrap();
+                .expect("bounds is non-empty");
             vec![bound]
         } else {
             // Find the longest bound.
-            let longest_bound_length = rectangle.bound_lengths.iter().copied().max().unwrap();
+            let longest_bound_length = rectangle
+                .bound_lengths
+                .iter()
+                .copied()
+                .max()
+                .expect("bounds is non-empty");
 
             // Split along all bounds that are the same length as the longest bound.
             rectangle
@@ -362,7 +369,7 @@ where
         let (f_c_δ_e_min_index, f_c_δ_e_min_value) = f_c_δ_e
             .indexed_iter()
             .min_by(|(_, a), (_, b)| a.total_cmp(b))
-            .unwrap();
+            .expect("split evaluates at least one point");
         // The minimum function evaluation found during this split
         let (split_xmin, split_fmin) = if *f_c_δ_e_min_value < rectangle.fmin {
             (
@@ -378,7 +385,9 @@ where
         // for each j, find wj = min(c - δ_ej, c + δ_ej)
         // indices
         let w_values = f_c_δ_e.map_axis(Axis(1), |x| {
-            *x.iter().min_by(|a, b| a.total_cmp(b)).unwrap()
+            *x.iter()
+                .min_by(|a, b| a.total_cmp(b))
+                .expect("each split axis has two samples")
         });
 
         // Divide starting with the dimension with the smallest (best) wj
@@ -419,7 +428,10 @@ where
                     bound_lengths: bound_lengths.clone(),
                     size,
                     center: c_δ_e.slice(s![wj_index, k, ..]).to_owned(),
-                    fmin: f_c_δ_e.get((wj_index, k)).copied().unwrap(),
+                    fmin: f_c_δ_e
+                        .get((wj_index, k))
+                        .copied()
+                        .expect("f_c_δ_e index is in bounds"),
                 });
                 let search_slice = rectangles_by_size
                     .get(..binary_search_upper_bound)
@@ -485,7 +497,7 @@ where
 
     /// Convert a group's exact `Rational64` size to `f64` for Lemma 3.3 slope calculations.
     fn size_to_f64(&self, size: Rational64) -> f64 {
-        let value = size.to_f64().unwrap();
+        let value = size.to_f64().expect("Rational64 converts to f64");
         match self.size_metric {
             SizeMetric::L2 => value.sqrt(),
             SizeMetric::L1 | SizeMetric::Linf => value,
@@ -501,7 +513,8 @@ where
 
     /// Convert a point from the hypercube range back into user range.
     fn denormalize_point(&self, hypercube_point: ArrayView1<Rational64>) -> Array1<f64> {
-        let mut denormalized = hypercube_point.mapv(|x| x.to_f64().unwrap());
+        let mut denormalized =
+            hypercube_point.mapv(|x| x.to_f64().expect("Rational64 converts to f64"));
         azip!(
             (x in &mut denormalized, bound in &self.bounds) *x = *x * (bound[1] - bound[0]) + bound[0]
         );

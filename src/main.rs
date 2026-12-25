@@ -11,6 +11,7 @@
     clippy::index_refutable_slice
 )]
 #![deny(clippy::indexing_slicing)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 use std::{
     env,
@@ -151,7 +152,7 @@ fn main() -> io::Result<()> {
             .compact()
             .finish(),
     )
-    .unwrap();
+    .expect("global tracing subscriber should not already be set");
 
     let opt = parse_opts()?;
     let image = load_image(&opt.file)?;
@@ -255,7 +256,8 @@ fn apply_color_method(
                 }
             }
             #[cfg(debug_assertions)]
-            buf.save("x.png").unwrap();
+            buf.save("x.png")
+                .expect("failed to save debug dither image");
             image_in_implements
         }
         ColorMethod::Vector => color_model.approximate(image, palette),
@@ -281,15 +283,17 @@ fn draw(image_in_implements: ArrayView3<f64>, opt: &Opt) {
         (image_in_implements.raw_dim()[2] as f64 / dots_per_mm / opt.super_sample as f64).round();
 
     let mut surf = match &opt.out {
-        Some(_) => cairo::SvgSurface::new(width, height, opt.out.as_ref()).unwrap(),
-        None => cairo::SvgSurface::for_stream(width, height, std::io::stdout()).unwrap(),
+        Some(_) => cairo::SvgSurface::new(width, height, opt.out.as_ref())
+            .expect("failed to create SVG surface"),
+        None => cairo::SvgSurface::for_stream(width, height, std::io::stdout())
+            .expect("failed to create stdout SVG surface"),
     };
     surf.set_document_unit(SvgUnit::Mm);
-    let ctx = Context::new(&surf).unwrap();
+    let ctx = Context::new(&surf).expect("failed to create Cairo context");
 
     ctx.set_source_rgb(1., 1., 1.);
     ctx.rectangle(0., 0., width, height);
-    ctx.fill().unwrap();
+    ctx.fill().expect("failed to fill SVG background");
 
     match opt.style {
         Style::Stipple | Style::Tsp | Style::Mst | Style::Triangulation | Style::Voronoi => {

@@ -26,7 +26,7 @@ pub fn render_fdog_based(
             ctx.move_to(pos.0 as f64, pos.1 as f64);
             ctx.rectangle(pos.0 as f64, pos.1 as f64, 1.0, 1.0);
             ctx.set_matrix(Matrix::identity());
-            ctx.fill().unwrap();
+            ctx.fill().expect("cairo fill failed");
         }
     }
 }

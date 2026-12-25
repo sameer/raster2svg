@@ -26,7 +26,11 @@ impl EpsilonScaling {
                 let median = if len % 2 == 1 {
                     hi
                 } else {
-                    let lo = lower.iter().copied().max_by(f64::total_cmp).unwrap();
+                    let lo = lower
+                        .iter()
+                        .copied()
+                        .max_by(f64::total_cmp)
+                        .expect("even non-zero length implies non-empty lower half");
                     let m = f64::midpoint(lo, hi);
                     if m.is_nan() { f64::INFINITY } else { m }
                 };

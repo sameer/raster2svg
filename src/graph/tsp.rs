@@ -26,7 +26,12 @@ pub fn approximate_tsp<T: PrimInt + ToPrimitive + Debug>(vertices: &[[T; 2]]) ->
 
     let points: IndexedVec<VertexIndex, Point<f64>> = vertices
         .iter()
-        .map(|v| point(v[0].to_f64().unwrap(), v[1].to_f64().unwrap()))
+        .map(|v| {
+            point(
+                v[0].to_f64().expect("coordinate fits in f64"),
+                v[1].to_f64().expect("coordinate fits in f64"),
+            )
+        })
         .collect();
     let point_tree = build_point_tree(&points);
 

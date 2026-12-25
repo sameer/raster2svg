@@ -16,7 +16,7 @@ pub fn sobel_operator(image: ArrayView2<f64>) -> Array2<Vector<f64>> {
     /// [Scharr operator](https://en.wikipedia.org/wiki/Sobel_operator#Alternative_operators) with better rotational symmetry.
     const SOBEL_X: [f64; 9] = [3., 0., -3., 10., 0., -10., 3., 0., -3.];
 
-    let sobel_x = ArrayView2::from_shape((3, 3), &SOBEL_X).unwrap();
+    let sobel_x = ArrayView2::from_shape((3, 3), &SOBEL_X).expect("3x3 kernel");
     let sobel_y = sobel_x.t();
     let g_x = convolve(image.view(), sobel_x.view());
     let g_y = convolve(image.view(), sobel_y);
@@ -47,7 +47,7 @@ pub fn edge_tangent_flow(image: ArrayView2<f64>) -> Array2<Vector<f64>> {
     };
     // Normalization
     {
-        let ĝ_max = *ĝ.max().unwrap();
+        let ĝ_max = *ĝ.max().expect("non-empty image");
         ĝ.par_mapv_inplace(|ĝ_x| ĝ_x / ĝ_max);
         t.par_mapv_inplace(Vector::normalize);
     }
@@ -102,9 +102,7 @@ pub fn flow_based_difference_of_gaussians(
 
     let (width, height) = image.dim();
 
-    let positions = Array::from_iter((0..width).flat_map(|x| (0..height).map(move |y| [x, y])))
-        .into_shape_clone((width, height))
-        .unwrap();
+    let positions = Array2::from_shape_fn((width, height), |(x, y)| [x, y]);
 
     let mut i = image.to_owned();
     let mut ĥ = Array2::zeros((width, height));
@@ -116,7 +114,10 @@ pub fn flow_based_difference_of_gaussians(
             .par_for_each(|i_x, position| {
                 let mut f_t_sum = 0.;
                 // Rotate ETF vector 90° clockwise
-                let etf_vec = etf.get(*position).copied().unwrap();
+                let etf_vec = etf
+                    .get(*position)
+                    .copied()
+                    .expect("position is within image bounds");
                 let gradient_perpendicular_vector = vector(etf_vec.y, -etf_vec.x).normalize();
                 let iterate_by_y =
                     gradient_perpendicular_vector.y.abs() > gradient_perpendicular_vector.x.abs();
@@ -133,7 +134,11 @@ pub fn flow_based_difference_of_gaussians(
                             let f_t = gaussian_pdf(t as f64, sigma_c)
                                 - rho * gaussian_pdf(t as f64, sigma_s);
                             f_t_sum += f_t;
-                            *i_x += i.get(integration_position).copied().unwrap() * f_t;
+                            *i_x += i
+                                .get(integration_position)
+                                .copied()
+                                .expect("integration position is within image bounds")
+                                * f_t;
                         }
 
                         let mut reached_edge_of_image = false;
@@ -141,10 +146,16 @@ pub fn flow_based_difference_of_gaussians(
                         // Bresenham's line algorithm
                         let solved = if iterate_by_y {
                             let y = position[1] as f64 + (t + 1) as f64 * direction;
-                            [line_equation.solve_x_for_y(y).unwrap(), y]
+                            let Some(x) = line_equation.solve_x_for_y(y) else {
+                                break;
+                            };
+                            [x, y]
                         } else {
                             let x = position[0] as f64 + (t + 1) as f64 * direction;
-                            [x, line_equation.solve_y_for_x(x).unwrap()]
+                            let Some(y) = line_equation.solve_y_for_x(x) else {
+                                break;
+                            };
+                            [x, y]
                         };
 
                         for ((dim_position, dim_solved), dim_limit) in integration_position
@@ -179,7 +190,10 @@ pub fn flow_based_difference_of_gaussians(
                     for s in 0..=s_range {
                         // An important distinction here: as opposed to the gradient_perpendicular_vector,
                         // the flow_vector is NOT fixed and changes as the position is updated to follow the curve.
-                        let flow_vector = etf.get(integration_position).copied().unwrap();
+                        let flow_vector = etf
+                            .get(integration_position)
+                            .copied()
+                            .expect("integration position is within image bounds");
 
                         let iterate_by_y = flow_vector.y.abs() > flow_vector.x.abs();
                         let line_equation = Line {
@@ -197,7 +211,7 @@ pub fn flow_based_difference_of_gaussians(
                             *h_x += integrated_over_t
                                 .get(integration_position)
                                 .copied()
-                                .unwrap()
+                                .expect("integration position is within image bounds")
                                 * g_m;
                         }
 
@@ -206,10 +220,16 @@ pub fn flow_based_difference_of_gaussians(
                         // Bresenham's line algorithm
                         let solved = if iterate_by_y {
                             let y = integration_position[1] as f64 + direction;
-                            [line_equation.solve_x_for_y(y).unwrap(), y]
+                            let Some(x) = line_equation.solve_x_for_y(y) else {
+                                break;
+                            };
+                            [x, y]
                         } else {
                             let x = integration_position[0] as f64 + direction;
-                            [x, line_equation.solve_y_for_x(x).unwrap()]
+                            let Some(y) = line_equation.solve_y_for_x(x) else {
+                                break;
+                            };
+                            [x, y]
                         };
 
                         for ((dim_position, dim_solved), dim_limit) in integration_position
@@ -311,9 +331,7 @@ pub fn step_edge_detection(
 
     let t_range = (NUM_STANDARD_DEVIATIONS * sigma_s).ceil() as usize;
 
-    let positions = Array::from_iter((0..width).flat_map(|x| (0..height).map(move |y| [x, y])))
-        .into_shape_clone(image.raw_dim())
-        .unwrap();
+    let positions = Array2::from_shape_fn((width, height), |(x, y)| [x, y]);
 
     let mut d = Array2::<f64>::zeros(image.raw_dim());
     Zip::from(&mut d)
@@ -324,8 +342,11 @@ pub fn step_edge_detection(
             let mut laplacian_of_gaussian_component = 0.;
             let mut laplacian_of_gaussian_weight_sum = 0.;
 
-            let gradient_perpendicular_vector =
-                edge_flow_estimate.get(*position).copied().unwrap()[0].normalize();
+            let gradient_perpendicular_vector = edge_flow_estimate
+                .get(*position)
+                .copied()
+                .expect("position is within image bounds")[0]
+                .normalize();
             let iterate_by_y =
                 gradient_perpendicular_vector.y.abs() > gradient_perpendicular_vector.x.abs();
             let line_equation = Line {
@@ -341,7 +362,10 @@ pub fn step_edge_detection(
                         let dist = (vector(position[0] as f64, position[1] as f64)
                             - vector(sum_position[0] as f64, sum_position[1] as f64))
                         .length();
-                        let pixel = image.get(sum_position).copied().unwrap();
+                        let pixel = image
+                            .get(sum_position)
+                            .copied()
+                            .expect("sum position is within image bounds");
                         let first_derivative_weight = gaussian_pdf_first_derivative(dist, sigma_c);
                         first_derivative_weight_sum += first_derivative_weight;
                         first_derivative_component += first_derivative_weight * pixel;
@@ -357,10 +381,16 @@ pub fn step_edge_detection(
                     // Bresenham's line algorithm
                     let solved = if iterate_by_y {
                         let y = position[1] as f64 + (t + 1) as f64 * direction;
-                        [line_equation.solve_x_for_y(y).unwrap(), y]
+                        let Some(x) = line_equation.solve_x_for_y(y) else {
+                            break;
+                        };
+                        [x, y]
                     } else {
                         let x = position[0] as f64 + (t + 1) as f64 * direction;
-                        [x, line_equation.solve_y_for_x(x).unwrap()]
+                        let Some(y) = line_equation.solve_y_for_x(x) else {
+                            break;
+                        };
+                        [x, y]
                     };
 
                     for ((dim_position, dim_solved), dim_limit) in sum_position
@@ -444,7 +474,9 @@ fn convolve<'a>(image: ArrayView2<'a, f64>, kernel: ArrayView2<'a, f64>) -> Arra
         for j in -(kernel_height as i32) / 2..=kernel_height as i32 / 2 {
             let center_slice = get_slice_info_for_offset(-i, -j);
             let kernel_slice = get_slice_info_for_offset(i, j);
-            let coefficient = it.next().unwrap();
+            let Some(&coefficient) = it.next() else {
+                break;
+            };
             Zip::from(convolved.slice_mut(center_slice))
                 .and(image.slice(kernel_slice))
                 .par_for_each(|dest, kernel| *dest += coefficient * *kernel);

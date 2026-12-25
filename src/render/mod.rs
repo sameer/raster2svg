@@ -95,7 +95,7 @@ pub fn render_stipple_based(
                     );
                 }
                 ctx.set_matrix(Matrix::identity());
-                ctx.fill().unwrap();
+                ctx.fill().expect("cairo fill failed");
             }
             Style::Voronoi => {
                 debug!("Draw to svg");
@@ -115,7 +115,7 @@ pub fn render_stipple_based(
                         }
                         ctx.close_path();
                         ctx.set_matrix(Matrix::identity());
-                        ctx.stroke().unwrap();
+                        ctx.stroke().expect("cairo stroke failed");
                     }
                 }
             }
@@ -130,7 +130,7 @@ pub fn render_stipple_based(
                     ctx.line_to(next[0] as f64, next[1] as f64);
                 }
                 ctx.set_matrix(Matrix::identity());
-                ctx.stroke().unwrap();
+                ctx.stroke().expect("cairo stroke failed");
             }
             Style::Triangulation | Style::Mst => {
                 let mut delaunay = IntDelaunayTriangulation::with_tree_locate();
@@ -148,7 +148,7 @@ pub fn render_stipple_based(
                         ctx.line_to(to[0] as f64, to[1] as f64);
                     }
                     ctx.set_matrix(Matrix::identity());
-                    ctx.stroke().unwrap();
+                    ctx.stroke().expect("cairo stroke failed");
                 } else {
                     let tree = mst::compute_mst(&delaunay);
                     debug!("Draw to svg");
@@ -158,7 +158,7 @@ pub fn render_stipple_based(
                         ctx.line_to(edge[1][0] as f64, edge[1][1] as f64);
                     }
                     ctx.set_matrix(Matrix::identity());
-                    ctx.stroke().unwrap();
+                    ctx.stroke().expect("cairo stroke failed");
                 }
             }
             Style::EdgesPlusHatching => unreachable!(),
@@ -290,17 +290,20 @@ fn run_mlbg_stippling(
                             // probability of moving toward the within-class centroid C_l (so sparse
                             // layers keep within-class blue noise while dense layers move toward
                             // the cross-class centroid C_G to avoid overlapping them).
-                            let should_use_global = global_centroid.is_some()
-                                && global_density_image.as_ref().is_some_and(|global_density| {
-                                    let sum_class_densities =
-                                        calculate_density(global_density.view(), points);
-                                    let average_density =
-                                        cell_properties.moments.m00 / points.len() as f64;
-                                    let within_class_prob =
-                                        (sum_class_densities - average_density).clamp(0., 1.);
-                                    !rng.random_bool(within_class_prob)
-                                });
-                            let centroid = if should_use_global { global_centroid.unwrap() } else {cell_properties.centroid.unwrap()};
+                            let centroid = global_centroid
+                                .filter(|_| {
+                                    global_density_image.as_ref().is_some_and(|global_density| {
+                                        let sum_class_densities =
+                                            calculate_density(global_density.view(), points);
+                                        let average_density =
+                                            cell_properties.moments.m00 / points.len() as f64;
+                                        let within_class_prob =
+                                            (sum_class_densities - average_density).clamp(0., 1.);
+                                        !rng.random_bool(within_class_prob)
+                                    })
+                                })
+                                .or(cell_properties.centroid)
+                                .expect("cell with positive mass has a centroid");
                             let scaled_density = moments.m00 / super_sample.pow(2) as f64;
                             let stipple_area = implement_area;
 

@@ -22,7 +22,9 @@ where
     T: PrimInt + Signed + FromPrimitive + Debug,
 {
     fn dist(&self, point: [T; N]) -> f64 {
-        abs_distance_squared(*self, point).to_f64().unwrap()
+        abs_distance_squared(*self, point)
+            .to_f64()
+            .expect("distance fits in f64")
     }
     fn seeds(&self, _dimensions: &[NonZeroUsize; N]) -> Vec<[T; N]> {
         vec![*self]
@@ -39,7 +41,9 @@ where
     T: PrimInt + Signed + FromPrimitive + Debug,
 {
     fn dist(&self, point: [T; N]) -> f64 {
-        abs_distance_squared(self.site, point).to_f64().unwrap()
+        abs_distance_squared(self.site, point)
+            .to_f64()
+            .expect("distance fits in f64")
     }
     fn seeds(&self, _dimensions: &[NonZeroUsize; N]) -> Vec<[T; N]> {
         vec![self.site]
@@ -73,8 +77,8 @@ where
 
         seeds.extend([self.from, self.to].into_iter().map(|endpoint| {
             [
-                T::from_f64(endpoint.x.round().clamp(0., max_x)).unwrap(),
-                T::from_f64(endpoint.y.round().clamp(0., max_y)).unwrap(),
+                T::from_f64(endpoint.x.round().clamp(0., max_x)).expect("clamped x fits in T"),
+                T::from_f64(endpoint.y.round().clamp(0., max_y)).expect("clamped y fits in T"),
             ]
         }));
 
@@ -85,7 +89,10 @@ where
             seeds.extend((start_x..=end_x).map(|x| {
                 let t = ((x as f64 - self.from.x) / dx).clamp(0., 1.);
                 let y = self.sample(t).y.round().clamp(0., max_y);
-                [T::from_usize(x).unwrap(), T::from_f64(y).unwrap()]
+                [
+                    T::from_usize(x).expect("x fits in T"),
+                    T::from_f64(y).expect("clamped y fits in T"),
+                ]
             }));
         }
 
@@ -96,7 +103,10 @@ where
             seeds.extend((start_y..=end_y).map(|y| {
                 let t = ((y as f64 - self.from.y) / dy).clamp(0., 1.);
                 let x = self.sample(t).x.round().clamp(0., max_x);
-                [T::from_f64(x).unwrap(), T::from_usize(y).unwrap()]
+                [
+                    T::from_f64(x).expect("clamped x fits in T"),
+                    T::from_usize(y).expect("y fits in T"),
+                ]
             }));
         }
 
@@ -159,11 +169,12 @@ pub fn jump_flooding_voronoi<
 
     // Needed to parallelize JFA
     let [width, height] = dims;
-    let positions = Array::from_iter((0..width).flat_map(|x| {
-        (0..height).map(move |y| [T::from_usize(x).unwrap(), T::from_usize(y).unwrap()])
-    }))
-    .into_shape_clone((width, height))
-    .unwrap();
+    let positions = Array2::from_shape_fn((width, height), |(x, y)| {
+        [
+            T::from_usize(x).expect("x fits in T"),
+            T::from_usize(y).expect("y fits in T"),
+        ]
+    });
 
     let mut scratchpad = grid.clone();
 
@@ -171,7 +182,7 @@ pub fn jump_flooding_voronoi<
     //
     // The pre 1-step at the beginning reduces occlusion.
     // The post 1-step  cleans up boundary and island artifacts.
-    let max_dim = dims.iter().max().unwrap();
+    let max_dim = width.max(height);
     let initial_step = max_dim
         .checked_next_power_of_two()
         .map_or_else(|| (max_dim / 2).next_power_of_two(), |x| x / 2);
@@ -241,7 +252,7 @@ pub fn colors_to_assignments<const N: usize, S: Site<N, T>, T: PrimInt + FromPri
         if let Some(points) = sites_to_points.get_mut(site) {
             let mut t_idx = [T::zero(); N];
             for (dst, &coord) in t_idx.iter_mut().zip(idx.slice()) {
-                *dst = T::from_usize(coord).unwrap();
+                *dst = T::from_usize(coord).expect("grid coordinate fits in T");
             }
             points.push(t_idx);
         }
@@ -275,9 +286,9 @@ pub fn calculate_density<T: PrimInt>(image: ArrayView2<f64>, points: &[[T; 2]]) 
     kbn_summation! {
         for [x, y] in points => {
             'loop: {
-                let x = x.to_usize().unwrap();
-                let y = y.to_usize().unwrap();
-                let value = image.get((x, y)).copied().unwrap();
+                let x = x.to_usize().expect("point x is non-negative");
+                let y = y.to_usize().expect("point y is non-negative");
+                let value = image.get((x, y)).copied().expect("point is within image bounds");
             }
             m00 += value;
         }
@@ -292,9 +303,9 @@ pub fn calculate_centroid<T: PrimInt>(
     kbn_summation! {
         for [x, y] in points => {
             'loop: {
-                let x = x.to_usize().unwrap();
-                let y = y.to_usize().unwrap();
-                let value = image.get((x, y)).copied().unwrap();
+                let x = x.to_usize().expect("point x is non-negative");
+                let y = y.to_usize().expect("point y is non-negative");
+                let value = image.get((x, y)).copied().expect("point is within image bounds");
                 let x = x as f64;
                 let y = y as f64;
             }
@@ -317,9 +328,9 @@ fn calculate_moments<T: PrimInt>(image: ArrayView2<f64>, points: &[[T; 2]]) -> M
     kbn_summation! {
         for [x, y] in points => {
             'loop: {
-                let x = x.to_usize().unwrap();
-                let y = y.to_usize().unwrap();
-                let value = image.get((x, y)).copied().unwrap();
+                let x = x.to_usize().expect("point x is non-negative");
+                let y = y.to_usize().expect("point y is non-negative");
+                let value = image.get((x, y)).copied().expect("point is within image bounds");
                 let x = x as f64;
                 let y = y as f64;
             }
@@ -340,9 +351,9 @@ fn calculate_moments<T: PrimInt>(image: ArrayView2<f64>, points: &[[T; 2]]) -> M
     kbn_summation! {
         for [x, y] in points => {
             'loop: {
-                let x = x.to_usize().unwrap();
-                let y = y.to_usize().unwrap();
-                let value = image.get((x, y)).copied().unwrap();
+                let x = x.to_usize().expect("point x is non-negative");
+                let y = y.to_usize().expect("point y is non-negative");
+                let value = image.get((x, y)).copied().expect("point is within image bounds");
                 let x = x as f64;
                 let y = y as f64;
             }
@@ -539,13 +550,13 @@ fn to_svg<T: PrimInt + Debug>(
     use tracing::info;
     let mut path = String::new();
     if let Some([x, y]) = hull.first() {
-        write!(path, "M{x:?},{y:?} ").unwrap();
+        write!(path, "M{x:?},{y:?} ").expect("writing to String cannot fail");
     }
     if hull.len() >= 2 {
         path += "L";
     }
     for [x, y] in hull.iter().skip(1) {
-        write!(path, "{x:?},{y:?} ").unwrap();
+        write!(path, "{x:?},{y:?} ").expect("writing to String cannot fail");
     }
     if hull.len() >= 3 {
         path += "Z";
@@ -559,17 +570,19 @@ fn to_svg<T: PrimInt + Debug>(
     let mut maxx = p1x.max(p2x);
     let mut maxy = p1y.max(p2y);
     for point in hull {
-        maxx = maxx.max(point[0].to_usize().unwrap() as f64);
-        maxy = maxy.max(point[1].to_usize().unwrap() as f64);
-        minx = minx.min(point[0].to_usize().unwrap() as f64);
-        miny = miny.min(point[1].to_usize().unwrap() as f64);
+        let px = point[0].to_f64().expect("hull coordinate fits in f64");
+        let py = point[1].to_f64().expect("hull coordinate fits in f64");
+        maxx = maxx.max(px);
+        maxy = maxy.max(py);
+        minx = minx.min(px);
+        miny = miny.min(py);
     }
     minx -= 2.;
     miny -= 2.;
     maxx += 2.;
     maxy += 2.;
-    let mut f =
-        std::fs::File::create(format!("/tmp/foo{},{}.svg", centroid.x, centroid.y)).unwrap();
+    let mut f = std::fs::File::create(format!("/tmp/foo{},{}.svg", centroid.x, centroid.y))
+        .expect("failed to create debug SVG");
     info!(
         "This is weird /tmp/foo{},{}.svg {}",
         centroid.x,
@@ -582,7 +595,7 @@ fn to_svg<T: PrimInt + Debug>(
             intersections,
             r#"<circle stroke="blue" cx="{tox}" cy="{toy}" r="0.5"/>"#
         )
-        .unwrap();
+        .expect("writing to String cannot fail");
     }
     let width = maxx - minx;
     let height = maxy - miny;
@@ -595,12 +608,16 @@ fn to_svg<T: PrimInt + Debug>(
 {intersections}
 <circle stroke="red" cx="{cx}" cy="{cy}" r="0.5"/>
 </svg>"#,
-    ).unwrap();
+    )
+    .expect("failed to write debug SVG");
 }
 
 /// Convenience function for making a float point from an integer point
 fn vertex_to_point<T: PrimInt>(vertex: &[T; 2]) -> Point<f64> {
-    point(vertex[0].to_f64().unwrap(), vertex[1].to_f64().unwrap())
+    point(
+        vertex[0].to_f64().expect("vertex x fits in f64"),
+        vertex[1].to_f64().expect("vertex y fits in f64"),
+    )
 }
 
 #[cfg(test)]

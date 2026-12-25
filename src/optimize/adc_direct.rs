@@ -200,11 +200,12 @@ where
 
         let points = [[0., anchor_y]]
             .into_iter()
-            .chain(
-                rectangles_by_size
-                    .iter()
-                    .map(|g| [g.size.to_f64().unwrap(), g.min_f_graph_pos()]),
-            )
+            .chain(rectangles_by_size.iter().map(|g| {
+                [
+                    g.size.to_f64().expect("Rational64 converts to f64"),
+                    g.min_f_graph_pos(),
+                ]
+            }))
             .collect::<Vec<_>>();
 
         let lower_hull_optimal = lower_convex_hull(&points);
@@ -218,7 +219,12 @@ where
                 let Some(group) = group_it.next() else {
                     unreachable!("there should always be a matching group in the hull");
                 };
-                if group.size.to_f64().unwrap().total_cmp(&group_size).is_eq()
+                if group
+                    .size
+                    .to_f64()
+                    .expect("Rational64 converts to f64")
+                    .total_cmp(&group_size)
+                    .is_eq()
                     && group
                         .min_f_graph_pos()
                         .total_cmp(&group_min_f_graph_pos)
@@ -230,7 +236,9 @@ where
             while let Some(rect) = group.rectangles.peek()
                 && rect.f_graph_pos.total_cmp(&group_min_f_graph_pos).is_eq()
             {
-                potentially_optimal.push(group.rectangles.pop().unwrap());
+                if let Some(rect) = group.rectangles.pop() {
+                    potentially_optimal.push(rect);
+                }
                 if self.reduce_global_drag {
                     break;
                 }
@@ -267,7 +275,7 @@ where
                     .cmp(&(*b2 - *a2).abs())
                     .then(c1.cmp(c2).reverse())
             })
-            .unwrap();
+            .expect("bounds is non-empty");
 
         // Update split counters for tie-breaking.
         if let Some(counter) = dimension_split_counters.get_mut(largest_dimension) {
@@ -285,8 +293,12 @@ where
             *v_dim += (a_dim - b_dim) * SPLIT_RATIO;
         }
 
-        let f_a = *evaluations.get(&a).unwrap();
-        let f_b = *evaluations.get(&b).unwrap();
+        let f_a = *evaluations
+            .get(&a)
+            .expect("vertex a was previously evaluated");
+        let f_b = *evaluations
+            .get(&b)
+            .expect("vertex b was previously evaluated");
         let f_u = *evaluations.entry(u.clone()).or_insert_with(|| {
             let val = self.evaluate(u.view());
             if self.epsilon_scaling == EpsilonScaling::Median {
@@ -360,7 +372,8 @@ where
 
     /// Convert a point from the hypercube range back into user range.
     fn denormalize_point(&self, hypercube_point: ArrayView1<Rational64>) -> Array1<f64> {
-        let mut denormalized = hypercube_point.mapv(|x| x.to_f64().unwrap());
+        let mut denormalized =
+            hypercube_point.mapv(|x| x.to_f64().expect("Rational64 converts to f64"));
         azip!(
             (x in &mut denormalized, bound in &self.bounds) *x = *x * (bound[1] - bound[0]) + bound[0]
         );
