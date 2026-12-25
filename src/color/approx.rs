@@ -1,5 +1,6 @@
 use lyon_geom::euclid::default::Vector3D;
-use ndarray::{Array3, ArrayView1, ArrayView2, s};
+use ndarray::{Array1, Array3, ArrayView1, ArrayView2, s};
+use rustc_hash::FxHashMap;
 use tracing::debug;
 
 use super::{
@@ -34,27 +35,31 @@ impl ColorModel {
             .collect::<Vec<_>>();
 
         let mut image_in_implements = Array3::<f64>::zeros((palette.len(), width, height));
-        // let mut cached_colors = FxHashMap::default();
+        let mut cached_colors: FxHashMap<[u16; 3], Array1<f64>> = FxHashMap::default();
         for ((x, y), &pixel) in image.indexed_iter() {
-            if x == 0 {
-                debug!(y);
+            if y == 0 {
+                debug!(x);
             }
-            let desired = match self {
-                ColorModel::Cielab => {
-                    cielab_to_ciehcl_single(ciexyz_to_cielab_single(srgb_to_ciexyz_single(pixel)))
-                }
-                ColorModel::Rgb => srgb_to_linear_rgb_single(pixel),
-            };
+            let key = pixel.map(|c| (c.clamp(0., 1.) * u16::MAX as f64).round() as u16);
+            let weights = cached_colors.entry(key).or_insert_with(|| {
+                let desired = match self {
+                    ColorModel::Cielab => cielab_to_ciehcl_single(ciexyz_to_cielab_single(
+                        srgb_to_ciexyz_single(pixel),
+                    )),
+                    ColorModel::Rgb => srgb_to_linear_rgb_single(pixel),
+                };
 
-            let solver = FrankWolfe {
-                function: self.objective_function(desired, &implement_deltas),
-                dimensions: implement_deltas.len(),
-                max_iterations: DEFAULT_MAX_ITERATIONS,
-                tolerance: DEFAULT_TOLERANCE,
-                step: DEFAULT_STEP,
-            };
+                let solver = FrankWolfe {
+                    function: self.objective_function(desired, &implement_deltas),
+                    dimensions: implement_deltas.len(),
+                    max_iterations: DEFAULT_MAX_ITERATIONS,
+                    tolerance: DEFAULT_TOLERANCE,
+                    step: DEFAULT_STEP,
+                };
 
-            let (weights, _best_cost) = solver.run();
+                let (weights, _best_cost) = solver.run();
+                weights
+            });
 
             image_in_implements
                 .slice_mut(s![.., x, y])
